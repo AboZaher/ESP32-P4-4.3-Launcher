@@ -1,6 +1,6 @@
 diff --git a/README_ZAHER.md b/README_ZAHER.md
 new file mode 100644
-index 0000000..c5eca64
+index 0000000..c9064cc
 --- /dev/null
 +++ b/README_ZAHER.md
 @@ -0,0 +1,34 @@
@@ -13,12 +13,12 @@ index 0000000..c5eca64
 +- **מסך בית בהיר:** רקע תכלת-אפור בהיר (גם במסך החיפוש), טקסט כהה. ההגדרות והחנות נשארו כהות.
 +- **שעון ישראל:** אזור הזמן ברירת המחדל הוא **Israel - Jerusalem** (חורף/קיץ אוטומטי). אזור זמן שנשמר בגרסה המקורית לא נלקח.
 +- **Wi-Fi:** מתחברים פעם אחת ב-Settings → Wi-Fi, והלוח מתחבר לבד בכל הפעלה ומעדכן את השעה מהאינטרנט.
-+- **מצלמה:** אריח **Camera** במסך הבית, ליד ה-Store. בלוח עם מצלמה מובנית (Guition 7" ו-4.3", OV02C10) היא מוצגת על כל המסך; הכפתור למעלה מימין מפעיל ומכבה תמונת מראה.
-+  - בלוח 4.3" הכפתור **Rotate** מסובב את התמונה ברבע סיבוב (נשמר, גם לאפליקציית Camera ולתמונות).
++- **מצלמה:** אריח **Camera** במסך הבית, ליד ה-Store. בלוח עם מצלמה מובנית (Guition 7", OV02C10) היא מוצגת על כל המסך; הכפתור למעלה מימין מפעיל ומכבה תמונת מראה.
 +  - הכפתור **Camera: built-in / USB** מחליף בין המצלמה המובנית למצלמת USB (נשמר).
 +  - מצלמת USB (UVC, MJPEG) ביציאת ה-USB של הלוח.
 +- **כרטיס SD עם שבב v3.x (7" ו-4.3"):** עובד מההתחלה ב-1-bit, כי כתיבה ב-4-bit נכשלת בלוחות v3.2 ועלולה לפגום בקבצים.
 +- **פינים בלוח 4.3":** כל עשרת הפינים (28-33, 49-52) פנויים לאפליקציות; ה-gamepad וה-paddle על ה-GPIO כבויים.
++- **בלוח 4.3" אין מצלמה מובנית:** האריח Camera עובד עם מצלמת USB בלבד, ואפליקציית Camera של החנות מוסרת מהכרטיס פעם אחת.
 +- **עדכון אונליין של הלאנצ'ר כבוי:** הגרסה של המורה הייתה מחליפה את הגרסה הזאת. החנות (אפליקציות) ועדכון שבב ה-Wi-Fi עובדים כרגיל.
 +
 +## בנייה וצריבה (Windows)
@@ -285,22 +285,6 @@ index 9d4f823..963ed7c 100644
 @@ -1 +1 @@
 -1.2.9
 +1.2.10
-diff --git a/boards/guition_p4_43/board/CMakeLists.txt b/boards/guition_p4_43/board/CMakeLists.txt
-index bf73c19..6ce7f2e 100644
---- a/boards/guition_p4_43/board/CMakeLists.txt
-+++ b/boards/guition_p4_43/board/CMakeLists.txt
-@@ -1,9 +1,9 @@
- # Paths from this file: a family build (boards/<family>/members.txt) includes this file from elsewhere
- set(LX_BOARD_SRC_DIR "${CMAKE_CURRENT_LIST_DIR}")
- idf_component_register(
--    SRCS "${LX_BOARD_SRC_DIR}/board.c" "${LX_BOARD_SRC_DIR}/board_display.c" "${LX_BOARD_SRC_DIR}/board_touch.c" "${LX_BOARD_SRC_DIR}/board_audio.c" "${LX_BOARD_SRC_DIR}/board_buttons.c" "${LX_BOARD_SRC_DIR}/board_rtc.c" "${LX_BOARD_SRC_DIR}/esp_lcd_st7701.c" "${LX_BOARD_SRC_DIR}/esp_lcd_st7701_mipi.c"
-+    SRCS "${LX_BOARD_SRC_DIR}/board.c" "${LX_BOARD_SRC_DIR}/board_display.c" "${LX_BOARD_SRC_DIR}/board_touch.c" "${LX_BOARD_SRC_DIR}/board_audio.c" "${LX_BOARD_SRC_DIR}/board_buttons.c" "${LX_BOARD_SRC_DIR}/board_rtc.c" "${LX_BOARD_SRC_DIR}/board_camera.c" "${LX_BOARD_SRC_DIR}/esp_lcd_st7701.c" "${LX_BOARD_SRC_DIR}/esp_lcd_st7701_mipi.c"
-     INCLUDE_DIRS "${LX_BOARD_SRC_DIR}"
--    REQUIRES bsp fatfs vfs sdmmc esp_driver_sdmmc esp_driver_gpio esp_lcd esp_hw_support esp_mm esp_driver_i2c esp_driver_i2s esp_adc
-+    REQUIRES bsp fatfs vfs sdmmc esp_driver_sdmmc esp_driver_gpio esp_lcd esp_hw_support esp_mm esp_driver_i2c esp_driver_i2s esp_adc lx_camdrv
-     WHOLE_ARCHIVE       # implements the bsp.h contract: link every file, callers sit in any component
- )
- # bsp.h through the board table (components/bsp/bsp_board.h): this board's bsp_* functions get the prefix
 diff --git a/boards/guition_p4_43/board/board.c b/boards/guition_p4_43/board/board.c
 index 8ac16cc..e2a4b44 100644
 --- a/boards/guition_p4_43/board/board.c
@@ -495,29 +479,6 @@ index 544dfbe..5072aa4 100644
          ESP_LOGI(TAG, "GPIO gamepad not connected (GPIO %d high with pull-up)", BOARD_PAD_DETECT);
          return s_paddle ? ESP_OK : ESP_ERR_NOT_FOUND;
      }
-diff --git a/boards/guition_p4_43/board/board_camera.c b/boards/guition_p4_43/board/board_camera.c
-new file mode 100644
-index 0000000..4ee0875
---- /dev/null
-+++ b/boards/guition_p4_43/board/board_camera.c
-@@ -0,0 +1,17 @@
-+/*
-+ * Camera (JC4880P443C, connector FPC2): OV02C10 on MIPI-CSI (1 lane), SCCB 0x36 on the touch / codec I2C bus. The module has no reset or
-+ * power-down line and its own oscillator. drivers/lx_camdrv does the work (bsp_camera_*).
-+ */
-+#include "board_internal.h"
-+#include "lx_camdrv.h"
-+
-+const lx_camdrv_cfg_t *lx_camdrv_board_cfg(void)
-+{
-+    static lx_camdrv_cfg_t c;
-+    c = (lx_camdrv_cfg_t){
-+        .i2c = board_i2c_bus(), .sccb_hz = 100000,
-+        .probe_addr = 0x36, .probe_reg_hi = 0x300A, .probe_reg_lo = 0x300B, .probe_id = 0x5602,
-+        .reset_pin = -1, .pwdn_pin = -1,
-+    };
-+    return &c;
-+}
 diff --git a/boards/guition_p4_43/board/board_pins.h b/boards/guition_p4_43/board/board_pins.h
 index 7bdde86..536d79c 100644
 --- a/boards/guition_p4_43/board/board_pins.h
@@ -530,88 +491,6 @@ index 7bdde86..536d79c 100644
  
  #define BOARD_BATTERY_ADC   53
  
-diff --git a/boards/guition_p4_43/extra_components.txt b/boards/guition_p4_43/extra_components.txt
-new file mode 100644
-index 0000000..83a145c
---- /dev/null
-+++ b/boards/guition_p4_43/extra_components.txt
-@@ -0,0 +1,6 @@
-+# Components only this board builds (paths from the repository root), one per line
-+drivers/lx_camdrv
-+drivers/espressif__esp_cam_sensor
-+drivers/espressif__esp_video
-+drivers/esp_driver_cam
-+drivers/espressif__esp_h264
-diff --git a/boards/guition_p4_43/sdkconfig.board b/boards/guition_p4_43/sdkconfig.board
-index 2cd081f..b7e9648 100644
---- a/boards/guition_p4_43/sdkconfig.board
-+++ b/boards/guition_p4_43/sdkconfig.board
-@@ -53,3 +53,16 @@ CONFIG_BT_GATT_MAX_SR_PROFILES=12
- CONFIG_BT_GATT_MAX_SR_ATTRIBUTES=300
- # Bluetooth gamepads: a failed encryption (a timeout at start-up) must not unpair a pad; lx_bt_pads.c decides
- # CONFIG_BT_BLE_SMP_REMOVE_BOND_ON_PAIR_FAIL_AS_CENTRAL is not set
-+
-+# Camera: OV02C10 on MIPI-CSI (drivers/lx_camdrv), 1288x728 RAW10 30 fps on 1 lane
-+# (1920x1080 on 1 lane overflows the ISP on v1.x chips); the ISP gives YUV420 / RGB565
-+CONFIG_CAMERA_OV02C10=y
-+CONFIG_CAMERA_OV02C10_MIPI_RAW10_1288x728_30FPS=y
-+# CONFIG_CAMERA_OV02C10_ISP_AF_ENABLE is not set
-+# The Tab5's sensor too (docs/MULTI_BOARD_PLAN.md: one image per chip family); esp_video tries each built-in
-+# driver and keeps the one whose ID answers (both read their ID register at 0x36, nothing else)
-+CONFIG_CAMERA_SC202CS=y
-+CONFIG_CAMERA_SC202CS_MIPI_RAW8_1280X720_30FPS=y
-+CONFIG_CAMERA_SC202CS_DEFAULT_IPA_JSON_CONFIGURATION_FILE=y
-+CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y
-+# CONFIG_ESP_VIDEO_ENABLE_DVP_VIDEO_DEVICE is not set
-diff --git a/boards/guition_p4_43_v3/board/CMakeLists.txt b/boards/guition_p4_43_v3/board/CMakeLists.txt
-index f24d533..b4117dd 100644
---- a/boards/guition_p4_43_v3/board/CMakeLists.txt
-+++ b/boards/guition_p4_43_v3/board/CMakeLists.txt
-@@ -4,9 +4,9 @@
- set(SRC_DIR "${CMAKE_CURRENT_LIST_DIR}/../../guition_p4_43/board")
- idf_component_register(
-     SRCS "${SRC_DIR}/board.c" "${SRC_DIR}/board_display.c" "${SRC_DIR}/board_touch.c" "${SRC_DIR}/board_audio.c"
--         "${SRC_DIR}/board_buttons.c" "${SRC_DIR}/board_rtc.c" "${SRC_DIR}/esp_lcd_st7701.c" "${SRC_DIR}/esp_lcd_st7701_mipi.c"
-+         "${SRC_DIR}/board_buttons.c" "${SRC_DIR}/board_rtc.c" "${SRC_DIR}/board_camera.c" "${SRC_DIR}/esp_lcd_st7701.c" "${SRC_DIR}/esp_lcd_st7701_mipi.c"
-     INCLUDE_DIRS "${SRC_DIR}"
--    REQUIRES bsp fatfs vfs sdmmc esp_driver_sdmmc esp_driver_gpio esp_lcd esp_hw_support esp_mm esp_driver_i2c esp_driver_i2s esp_adc
-+    REQUIRES bsp fatfs vfs sdmmc esp_driver_sdmmc esp_driver_gpio esp_lcd esp_hw_support esp_mm esp_driver_i2c esp_driver_i2s esp_adc lx_camdrv
-     WHOLE_ARCHIVE       # implements the bsp.h contract: link every file, callers sit in any component
- )
- target_compile_definitions(${COMPONENT_LIB} PRIVATE BOARD_CHIP_V3=1)
-diff --git a/boards/guition_p4_43_v3/extra_components.txt b/boards/guition_p4_43_v3/extra_components.txt
-new file mode 100644
-index 0000000..83a145c
---- /dev/null
-+++ b/boards/guition_p4_43_v3/extra_components.txt
-@@ -0,0 +1,6 @@
-+# Components only this board builds (paths from the repository root), one per line
-+drivers/lx_camdrv
-+drivers/espressif__esp_cam_sensor
-+drivers/espressif__esp_video
-+drivers/esp_driver_cam
-+drivers/espressif__esp_h264
-diff --git a/boards/guition_p4_43_v3/sdkconfig.board b/boards/guition_p4_43_v3/sdkconfig.board
-index 20fb936..e98f94a 100644
---- a/boards/guition_p4_43_v3/sdkconfig.board
-+++ b/boards/guition_p4_43_v3/sdkconfig.board
-@@ -54,3 +54,16 @@ CONFIG_BT_GATT_MAX_SR_PROFILES=12
- CONFIG_BT_GATT_MAX_SR_ATTRIBUTES=300
- # Bluetooth gamepads: a failed encryption (a timeout at start-up) must not unpair a pad; lx_bt_pads.c decides
- # CONFIG_BT_BLE_SMP_REMOVE_BOND_ON_PAIR_FAIL_AS_CENTRAL is not set
-+
-+# Camera: OV02C10 on MIPI-CSI (drivers/lx_camdrv), 1288x728 RAW10 30 fps on 1 lane
-+# (1920x1080 on 1 lane overflows the ISP on v1.x chips); the ISP gives YUV420 / RGB565
-+CONFIG_CAMERA_OV02C10=y
-+CONFIG_CAMERA_OV02C10_MIPI_RAW10_1288x728_30FPS=y
-+# CONFIG_CAMERA_OV02C10_ISP_AF_ENABLE is not set
-+# The Tab5's sensor too (docs/MULTI_BOARD_PLAN.md: one image per chip family); esp_video tries each built-in
-+# driver and keeps the one whose ID answers (both read their ID register at 0x36, nothing else)
-+CONFIG_CAMERA_SC202CS=y
-+CONFIG_CAMERA_SC202CS_MIPI_RAW8_1280X720_30FPS=y
-+CONFIG_CAMERA_SC202CS_DEFAULT_IPA_JSON_CONFIGURATION_FILE=y
-+CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y
-+# CONFIG_ESP_VIDEO_ENABLE_DVP_VIDEO_DEVICE is not set
 diff --git a/boards/guition_p4_7/board/board.c b/boards/guition_p4_7/board/board.c
 index 4038120..8e3acef 100644
 --- a/boards/guition_p4_7/board/board.c
@@ -3239,7 +3118,7 @@ index 87ecc07..6d55c59 100644
  			fs->winsect = sect;
  		}
 diff --git a/components/lx_common/include/lx_common.h b/components/lx_common/include/lx_common.h
-index 7568dc7..95a5d09 100644
+index 7568dc7..58ae6ac 100644
 --- a/components/lx_common/include/lx_common.h
 +++ b/components/lx_common/include/lx_common.h
 @@ -6,8 +6,11 @@
@@ -3247,7 +3126,7 @@ index 7568dc7..95a5d09 100644
  #include "sdkconfig.h"
  
 -#define LX_LAUNCHER_VERSION  "0.52.1"
-+#define LX_LAUNCHER_VERSION  "0.52.105"
++#define LX_LAUNCHER_VERSION  "0.52.106"
  #define LX_ABI_STRING        "2.0-preview"
 +/* ZAHER edition: a personal build. The original release's online update would replace it, so it is
 + * never offered (Settings -> Update still takes /sd/update/launcher.bin and the Wi-Fi chip's firmware) */
@@ -3256,18 +3135,13 @@ index 7568dc7..95a5d09 100644
  /* The PSRAM (L2) cache line: 64 bytes, or 128 with CONFIG_CACHE_L2_CACHE_LINE_128B. esp_cache_msync()
   * refuses a range whose start or size is not a multiple of it (ESP_ERR_INVALID_ARG, nothing synced),
 diff --git a/components/lx_comp/include/lx_comp.h b/components/lx_comp/include/lx_comp.h
-index 02413f9..d8c8860 100644
+index 02413f9..d4d01be 100644
 --- a/components/lx_comp/include/lx_comp.h
 +++ b/components/lx_comp/include/lx_comp.h
-@@ -87,6 +87,15 @@ esp_err_t     lx_comp_frame_rgb565(const void *frame, int fw, int fh, bool rgb56
+@@ -87,6 +87,10 @@ esp_err_t     lx_comp_frame_rgb565(const void *frame, int fw, int fh, bool rgb56
   * cover w x h and cropped to it, into out (YUV420 w x h, DMA-capable, 64-byte aligned): a smaller
   * recording. ESP_ERR_INVALID_ARG when the frame is smaller than w x h. */
  esp_err_t     lx_comp_frame_scale_yuv(const void *frame, int fw, int fh, void *out, int w, int h, size_t out_size);
-+/* ZAHER edition: how far camera pictures are turned to stand upright on the screen, in quarter turns
-+ * counter-clockwise (0..3): lx_comp_blit_frame, _cover_rgb565 and photos. The Guition 4.3" is a portrait board
-+ * used in landscape and its camera is mounted for portrait: 1. A quarter turn always fills the box. */
-+void          lx_comp_frame_turn_set(int quarters);
-+int           lx_comp_frame_turn(void);
 +/* ZAHER edition: a camera frame (as lx_comp_blit_frame takes it) scaled to cover w x h and cropped to it, as an
 + * RGB565 picture in out (DMA-capable, cache-line aligned, out_size rounded up to it): the launcher's camera screen. */
 +esp_err_t     lx_comp_frame_cover_rgb565(const void *frame, int fw, int fh, bool rgb565, bool mirror,
@@ -3276,46 +3150,10 @@ index 02413f9..d8c8860 100644
                                   int x, int y, int w, int h, bool fill, bool mirror);
  /* Touch points mapped into surface coordinates; points outside it are dropped. */
 diff --git a/components/lx_comp/lx_comp.c b/components/lx_comp/lx_comp.c
-index a9cab16..55fde42 100644
+index a9cab16..a679625 100644
 --- a/components/lx_comp/lx_comp.c
 +++ b/components/lx_comp/lx_comp.c
-@@ -584,21 +584,33 @@ out:
-     return err;
- }
- 
-+static volatile int s_turn;                      /* camera pictures: quarter turns counter-clockwise */
-+
-+void lx_comp_frame_turn_set(int quarters) { s_turn = quarters & 3; }
-+int lx_comp_frame_turn(void) { return s_turn; }
-+
-+static ppa_srm_rotation_angle_t turn_angle(int t)
-+{
-+    return t == 1 ? PPA_SRM_ROTATION_ANGLE_90 : t == 2 ? PPA_SRM_ROTATION_ANGLE_180 :
-+           t == 3 ? PPA_SRM_ROTATION_ANGLE_270 : PPA_SRM_ROTATION_ANGLE_0;
-+}
-+
- esp_err_t lx_comp_frame_rgb565(const void *frame, int fw, int fh, bool rgb565, int bx, int by, int bw, int bh,
-                                uint16_t *out, size_t out_size)
- {
-     if (!s_lock || !frame || !out || bw < 2 || bh < 2 || bx < 0 || by < 0 || bx + bw > fw || by + bh > fh ||
-         out_size < (size_t)bw * bh * 2)
-         return ESP_ERR_INVALID_ARG;
-+    const int turn = s_turn;                    /* turned: out is bh x bw */
-     xSemaphoreTake(s_lock, portMAX_DELAY);
-     ppa_srm_oper_config_t op = {
-         .in = { .buffer = frame, .pic_w = fw, .pic_h = fh, .block_w = bw, .block_h = bh,
-                 .block_offset_x = bx & ~1, .block_offset_y = by & ~1,
-                 .srm_cm = rgb565 ? PPA_SRM_COLOR_MODE_RGB565 : PPA_SRM_COLOR_MODE_YUV420,
-                 .yuv_range = PPA_COLOR_RANGE_FULL, .yuv_std = PPA_COLOR_CONV_STD_RGB_YUV_BT601 },
--        .out = { .buffer = out, .buffer_size = out_size, .pic_w = bw, .pic_h = bh,
-+        .out = { .buffer = out, .buffer_size = out_size, .pic_w = turn & 1 ? bh : bw, .pic_h = turn & 1 ? bw : bh,
-                  .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
--        .rotation_angle = PPA_SRM_ROTATION_ANGLE_0,
-+        .rotation_angle = turn_angle(turn),
-         .scale_x = 1.0f,
-         .scale_y = 1.0f,
-         .alpha_update_mode = PPA_ALPHA_NO_CHANGE,
-@@ -610,6 +622,41 @@ esp_err_t lx_comp_frame_rgb565(const void *frame, int fw, int fh, bool rgb565, i
+@@ -610,6 +610,39 @@ esp_err_t lx_comp_frame_rgb565(const void *frame, int fw, int fh, bool rgb565, i
      return err;
  }
  
@@ -3324,11 +3162,9 @@ index a9cab16..55fde42 100644
 +{
 +    if (!s_lock || !frame || !out || fw < 16 || fh < 16 || w < 16 || h < 16 || out_size < (size_t)w * h * 2)
 +        return ESP_ERR_INVALID_ARG;
-+    const int turn = s_turn;
-+    const int uw = turn & 1 ? h : w, uh = turn & 1 ? w : h;     /* w x h before the turn */
 +    int q = 1;                                  /* the smallest q / 16 that covers w x h */
-+    while (q < 255 && (fw * q / 16 < uw || fh * q / 16 < uh)) q++;
-+    int bw = uw * 16 / q, bh = uh * 16 / q;       /* the source block: the frame cropped to w x h */
++    while (q < 255 && (fw * q / 16 < w || fh * q / 16 < h)) q++;
++    int bw = w * 16 / q, bh = h * 16 / q;       /* the source block: the frame cropped to w x h */
 +    if (bw > fw) bw = fw;
 +    if (bh > fh) bh = fh;
 +    bw &= ~1;
@@ -3341,7 +3177,7 @@ index a9cab16..55fde42 100644
 +                .yuv_range = PPA_COLOR_RANGE_FULL, .yuv_std = PPA_COLOR_CONV_STD_RGB_YUV_BT601 },
 +        .out = { .buffer = out, .buffer_size = out_size, .pic_w = w, .pic_h = h,
 +                 .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
-+        .rotation_angle = turn_angle(turn),
++        .rotation_angle = PPA_SRM_ROTATION_ANGLE_0,
 +        .scale_x = q / 16.0f,
 +        .scale_y = q / 16.0f,
 +        .mirror_x = mirror,
@@ -3357,39 +3193,6 @@ index a9cab16..55fde42 100644
  esp_err_t lx_comp_frame_scale_yuv(const void *frame, int fw, int fh, void *out, int w, int h, size_t out_size)
  {
      if (!s_lock || !frame || !out || (w & 1) || (h & 1) || w < 16 || h < 16 || w > fw || h > fh ||
-@@ -649,6 +696,12 @@ esp_err_t lx_comp_blit_frame(lx_surface_t *s, const void *frame, int fw, int fh,
-     /* The SRM scales in sixteenths: q / 16. Fit: the largest q at which the frame is no bigger than the box
-      * on one side, with what sticks out on the other cropped (under 1/16 of the frame); fill: the smallest q
-      * that covers the box, cropped to it. */
-+    const int turn = s_turn, bx = w, by = h;    /* the box; below w x h is the box before the turn */
-+    if (turn & 1) {
-+        w = by;
-+        h = bx;
-+        fill = true;                            /* a standing picture: bars at its sides would keep old pixels */
-+    }
-     int qw = (16 * w + fw / 2) / fw, qh = (16 * h + fh / 2) / fh;
-     int q = fill ? (qw > qh ? qw : qh) : (qw < qh ? qw : qh);
-     if (fill) {
-@@ -662,8 +715,8 @@ esp_err_t lx_comp_blit_frame(lx_surface_t *s, const void *frame, int fw, int fh,
-     bw &= ~1;
-     bh &= ~1;
-     int ox = ((fw - bw) / 2) & ~1, oy = ((fh - bh) / 2) & ~1;
--    int ow = bw * q / 16, oh = bh * q / 16;
--    int dx = (x + (w - ow) / 2) & ~1, dy = (y + (h - oh) / 2) & ~1;
-+    int ow = (turn & 1 ? bh : bw) * q / 16, oh = (turn & 1 ? bw : bh) * q / 16;
-+    int dx = (x + (bx - ow) / 2) & ~1, dy = (y + (by - oh) / 2) & ~1;
- 
-     xSemaphoreTake(s_lock, portMAX_DELAY);
-     esp_err_t err = ESP_ERR_INVALID_ARG;
-@@ -678,7 +731,7 @@ esp_err_t lx_comp_blit_frame(lx_surface_t *s, const void *frame, int fw, int fh,
-                 .yuv_range = PPA_COLOR_RANGE_FULL, .yuv_std = PPA_COLOR_CONV_STD_RGB_YUV_BT601 },
-         .out = { .buffer = buf, .buffer_size = bytes, .pic_w = s->w, .pic_h = s->h,
-                  .block_offset_x = dx, .block_offset_y = dy, .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
--        .rotation_angle = PPA_SRM_ROTATION_ANGLE_0,
-+        .rotation_angle = turn_angle(turn),
-         .scale_x = q / 16.0f,
-         .scale_y = q / 16.0f,
-         .mirror_x = mirror,
 diff --git a/components/lx_devlink/lx_devlink.c b/components/lx_devlink/lx_devlink.c
 index 9878a1d..023456b 100644
 --- a/components/lx_devlink/lx_devlink.c
@@ -3471,28 +3274,6 @@ index 4900fae..75cf77c 100644
      void *iobuf = lx_file_fast_io(f);
      image_source_t source = { image_read_file, f };
      esp_err_t e = load_image(a, &source, err, err_len);
-diff --git a/components/lx_loader/lx_svc_cam.c b/components/lx_loader/lx_svc_cam.c
-index b968d81..701669d 100644
---- a/components/lx_loader/lx_svc_cam.c
-+++ b/components/lx_loader/lx_svc_cam.c
-@@ -427,6 +427,7 @@ static int cam_photo_at(const char *path, int quality)
-     bsp_camera_frame_t f;
-     if (s_open) r = get_frame(&f, 1000);
-     if (r == PAPP_E_OK) {
-+        const int turn = lx_comp_frame_turn();  /* ZAHER edition: upright, as on the screen */
-         int bw = f.w & ~15, bh = f.h & ~15;     /* the JPEG engine's 4:2:0 blocks */
-         size_t px = ((size_t)bw * bh * 2 + LX_CACHE_LINE - 1) & ~(size_t)(LX_CACHE_LINE - 1), room = ((size_t)bw * bh + LX_CACHE_LINE - 1) & ~(size_t)(LX_CACHE_LINE - 1);
-         rgb = heap_caps_aligned_alloc(LX_CACHE_LINE, px, MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA);
-@@ -437,7 +438,8 @@ static int cam_photo_at(const char *path, int quality)
-         bsp_camera_put(&f);
-         if (e != ESP_OK) r = e == ESP_ERR_NO_MEM ? PAPP_E_NOMEM : PAPP_E_IO;
-         else {
--            int n = lx_if_codc.jpeg_encode(rgb, bw, bh, 0, quality ? quality : 90, jpg, room);
-+            bool turned = turn & 1;
-+            int n = lx_if_codc.jpeg_encode(rgb, turned ? bh : bw, turned ? bw : bh, 0, quality ? quality : 90, jpg, room);
-             if (n < 0) r = n;
-             else {
-                 FILE *fp = fopen(path, "wb");
 diff --git a/components/lx_net/lx_net.c b/components/lx_net/lx_net.c
 index af93ca1..83cfb58 100644
 --- a/components/lx_net/lx_net.c
@@ -4234,17 +4015,15 @@ index 2814a38..67eb6e3 100644
  # lv_mem_psram.c is LVGL's allocator (CONFIG_LV_USE_CUSTOM_MALLOC): only LVGL calls it, and LVGL's
 diff --git a/launcher/main/camera.c b/launcher/main/camera.c
 new file mode 100644
-index 0000000..25ea190
+index 0000000..947112d
 --- /dev/null
 +++ b/launcher/main/camera.c
-@@ -0,0 +1,857 @@
+@@ -0,0 +1,826 @@
 +/*
 + * ZAHER edition: camera viewer. A tile on the home screen beside the Store opens it.
 + *
 + * Boards with a built-in camera (bsp_camera_*, e.g. the OV02C10 of the Guition 7") show that one: the PPA
-+ * scales each frame to the whole screen; the button at the top right mirrors the picture. "Rotate"
-+ * turns the picture (Guition 4.3": a portrait board used in landscape; remembered: NVS "cam_turn", also for the
-+ * Camera app and its photos). Another one
++ * scales each frame to the whole screen; the button at the top right mirrors the picture. The button beside it
 + * picks the built-in or a USB camera (remembered: NVS "cam_usb"); boards without a built-in one have USB only.
 + *
 + * A UVC camera on the board's USB host port (espressif/usb_host_uvc, a client of the USB host
@@ -4864,7 +4643,7 @@ index 0000000..25ea190
 +
 +/* ── Screen (home task) ───────────────────────────────────────────────── */
 +
-+static lv_obj_t *s_scr, *s_img, *s_status_lbl, *s_info, *s_back, *s_mirror_btn, *s_pick, *s_turn_btn;
++static lv_obj_t *s_scr, *s_img, *s_status_lbl, *s_info, *s_back, *s_mirror_btn, *s_pick;
 +static lv_image_dsc_t s_dsc[2];
 +static int s_count;
 +static int64_t s_count_since;
@@ -4882,33 +4661,6 @@ index 0000000..25ea190
 +
 +static void on_back(lv_event_t *ev) { camera_close(); }
 +
-+/* Only the Guition 4.3": its camera stands upright when the board does, the launcher lies down */
-+static bool can_turn(void) { return !strncmp(bsp_info()->id, "guition_p4_43", 13); }
-+
-+void camera_init(void)
-+{
-+    if (!can_turn()) return;
-+    nvs_handle_t h;
-+    uint8_t v = 1;
-+    if (nvs_open("launcher", NVS_READONLY, &h) == ESP_OK) {
-+        nvs_get_u8(h, "cam_turn", &v);
-+        nvs_close(h);
-+    }
-+    lx_comp_frame_turn_set(v);
-+}
-+
-+static void on_turn(lv_event_t *ev)
-+{
-+    if (s_source != SRC_BUILTIN) return;
-+    lx_comp_frame_turn_set(lx_comp_frame_turn() + 1);
-+    nvs_handle_t h;
-+    if (nvs_open("launcher", NVS_READWRITE, &h) == ESP_OK) {
-+        nvs_set_u8(h, "cam_turn", (uint8_t)lx_comp_frame_turn());
-+        nvs_commit(h);
-+        nvs_close(h);
-+    }
-+}
-+
 +/* The buttons at the top right: mirror (built-in camera only), and which camera */
 +static int s_btn_source = -1;
 +static void button_text(void)
@@ -4919,8 +4671,6 @@ index 0000000..25ea190
 +    lv_label_set_text(lv_obj_get_child(s_mirror_btn, 0), s_mirror ? "Mirror: on" : "Mirror: off");
 +    if (s_source == SRC_BUILTIN) lv_obj_remove_flag(s_mirror_btn, LV_OBJ_FLAG_HIDDEN);
 +    else lv_obj_add_flag(s_mirror_btn, LV_OBJ_FLAG_HIDDEN);
-+    if (s_source == SRC_BUILTIN && can_turn()) lv_obj_remove_flag(s_turn_btn, LV_OBJ_FLAG_HIDDEN);
-+    else lv_obj_add_flag(s_turn_btn, LV_OBJ_FLAG_HIDDEN);
 +}
 +
 +/* The built-in or the USB camera. The task lets go of the pictures of the one before, so they leave the screen first */
@@ -4977,7 +4727,6 @@ index 0000000..25ea190
 +    s_back = ui_button(s_scr, 12, 12, 120, LV_SYMBOL_LEFT " Back", on_back);
 +    s_mirror_btn = ui_button(s_scr, W - 12 - 250, 12, 250, "", on_mirror);
 +    s_pick = ui_button(s_scr, W - 12 - 250 - 12 - 230, 12, 230, "", on_pick);
-+    s_turn_btn = ui_button(s_scr, 144, 12, 140, "Rotate", on_turn);
 +    s_info = ui_label(s_scr, &lv_font_montserrat_14, C_DIM, "");
 +    lv_obj_align(s_info, LV_ALIGN_BOTTOM_RIGHT, -12, -8);
 +    (void)H;
@@ -4986,6 +4735,8 @@ index 0000000..25ea190
 +void camera_open(void)
 +{
 +    if (!s_scr) {
++        /* Zaher's Guition 4.3" has no built-in camera (nor does its image have the driver): USB only from the start */
++        if (!strncmp(bsp_info()->id, "guition_p4_43", 13)) s_has_builtin = 0;
 +        build();
 +        nvs_handle_t h;
 +        uint8_t v = 0;
@@ -5021,7 +4772,6 @@ index 0000000..25ea190
 +    ui_focus_add(s_back);
 +    if (s_has_builtin != 0) ui_focus_add(s_pick);
 +    ui_focus_add(s_mirror_btn);
-+    if (can_turn()) ui_focus_add(s_turn_btn);
 +    ui_focus_set(s_back);
 +}
 +
@@ -5096,7 +4846,7 @@ index 0000000..25ea190
 +
 +#endif /* CAMERA_HOST_TEST */
 diff --git a/launcher/main/home.c b/launcher/main/home.c
-index dd4c9fc..aab845f 100644
+index dd4c9fc..43a499a 100644
 --- a/launcher/main/home.c
 +++ b/launcher/main/home.c
 @@ -58,6 +58,7 @@
@@ -5117,15 +4867,44 @@ index dd4c9fc..aab845f 100644
  
  /* Writes a built-in file unless the card has one (of the same size: keep_any = any size) */
  static void embedded_file(const char *path, const uint8_t *start, const uint8_t *end, bool keep_any)
-@@ -317,6 +321,7 @@ static void community_folder(void)
+@@ -308,6 +312,27 @@ static void embedded_file(const char *path, const uint8_t *start, const uint8_t
+     fclose(f);
+ }
+ 
++/* ZAHER edition, Guition 4.3" (no built-in camera): the Store's Camera app needs one, so the copy that came with the
++ * first SD files goes, once. The Camera tile (USB cameras) stays. */
++static void camera_app_remove(void)
++{
++    nvs_handle_t h;
++    uint8_t v = 0;
++    if (strncmp(bsp_info()->id, "guition_p4_43", 13) || nvs_open("launcher", NVS_READWRITE, &h) != ESP_OK) return;
++    nvs_get_u8(h, "cam_app_off", &v);
++    if (!v) {
++        struct stat st;
++        remove(APPS_DIR "/camera/camera.papp");
++        remove(APPS_DIR "/camera/icon.png");
++        rmdir(APPS_DIR "/camera");
++        if (stat(APPS_DIR "/camera/camera.papp", &st) != 0) {
++            nvs_set_u8(h, "cam_app_off", 1);
++            nvs_commit(h);
++        }
++    }
++    nvs_close(h);
++}
++
+ static void community_folder(void)
+ {
+     static bool done;
+@@ -317,6 +342,8 @@ static void community_folder(void)
      done = true;
      mkdir("/sd/launcher", 0775);
      embedded_file(STORE_ICON, store_png_start, store_png_end, false);
 +    embedded_file(CAMERA_ICON, camera_png_start, camera_png_end, false);
++    camera_app_remove();
      const char *dir = APPS_DIR "/" LX_APPSTORE_COMMUNITY;
      if (stat(dir, &st) != 0) return;
      embedded_file(APPS_DIR "/" LX_APPSTORE_COMMUNITY "/icon.png", folder_community_png_start,
-@@ -418,6 +423,9 @@ static lv_obj_t *make_icon(lv_obj_t *parent, const app_entry_t *e, int size)
+@@ -418,6 +445,9 @@ static lv_obj_t *make_icon(lv_obj_t *parent, const app_entry_t *e, int size)
  /* The Store's tile: first on the main page, not an app on the card */
  static app_entry_t s_store_tile = { .path = "store", .icon = "S:" STORE_ICON, .name = "Store", .id = "launcher.store" };
  static lv_obj_t *s_store_badge;         /* updates waiting, on the tile */
@@ -5135,7 +4914,7 @@ index dd4c9fc..aab845f 100644
  static int s_badge_shown;
  
  /* ── Clicks ────────────────────────────────────────────────────────────── */
-@@ -435,6 +443,7 @@ static void on_tile_click(lv_event_t *ev)
+@@ -435,6 +465,7 @@ static void on_tile_click(lv_event_t *ev)
      if (s_long_press) s_long_press = false;
      else if (s_find_pick) autostart_pick(e->path);
      else if (e == &s_store_tile) store_open(NULL);
@@ -5143,7 +4922,7 @@ index dd4c9fc..aab845f 100644
      else if (e->is_folder) folder_enter(e->name);
      else snprintf(s_launch, sizeof(s_launch), "%s", e->path);
  }
-@@ -527,12 +536,12 @@ static lv_obj_t *app_tile(lv_obj_t *parent, app_entry_t *e, bool menu)
+@@ -527,12 +558,12 @@ static lv_obj_t *app_tile(lv_obj_t *parent, app_entry_t *e, bool menu)
      lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
      focus_style(t, 18);
      lv_obj_set_style_bg_opa(t, LV_OPA_COVER, LV_STATE_FOCUSED);
@@ -5159,7 +4938,7 @@ index dd4c9fc..aab845f 100644
      lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
      lv_obj_set_width(l, 112);
      lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-@@ -551,12 +560,12 @@ static void build_grid(void)
+@@ -551,12 +582,12 @@ static void build_grid(void)
      lv_obj_clean(s_grid);
      s_store_badge = NULL;
      int shown = 0;
@@ -5175,7 +4954,7 @@ index dd4c9fc..aab845f 100644
              s_store_badge = label(t, &lv_font_montserrat_16, C_TEXT, "");
              lv_obj_set_style_bg_opa(s_store_badge, LV_OPA_COVER, 0);
              lv_obj_set_style_bg_color(s_store_badge, C_RED, 0);
-@@ -570,7 +579,7 @@ static void build_grid(void)
+@@ -570,7 +601,7 @@ static void build_grid(void)
          }
      }
      if (!shown) {
@@ -5184,7 +4963,7 @@ index dd4c9fc..aab845f 100644
                              "This folder is empty. To add an app, hold it or press X on the main page." :
                              "No apps on the SD card yet: open the Store to get some.");
          lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-@@ -618,9 +627,9 @@ static void home_focus_list(void)
+@@ -618,9 +649,9 @@ static void home_focus_list(void)
      for (int i = 0; i < s_nfocus; i++) still_there |= s_focusable[i] == keep;
      s_focused = NULL;
      lv_obj_t *first = s_nfocus ? s_focusable[0] : NULL;
@@ -5197,7 +4976,7 @@ index dd4c9fc..aab845f 100644
      focus_set(still_there ? keep : first);
      if (!still_there) lv_obj_scroll_to_y(s_grid, 0, LV_ANIM_OFF);
  }
-@@ -653,16 +662,24 @@ static void build_home(void)
+@@ -653,16 +684,24 @@ static void build_home(void)
  {
      s_home = lv_obj_create(NULL);
      lv_obj_remove_flag(s_home, LV_OBJ_FLAG_SCROLLABLE);
@@ -5230,7 +5009,7 @@ index dd4c9fc..aab845f 100644
      lv_obj_set_pos(sub, 22, 62);
  
      {                                                   /* the clock opens its setup (time zone: every board) */
-@@ -676,9 +693,9 @@ static void build_home(void)
+@@ -676,9 +715,9 @@ static void build_home(void)
          lv_obj_set_style_bg_opa(s_clk_area, LV_OPA_COVER, LV_STATE_PRESSED);
          lv_obj_add_event_cb(s_clk_area, on_clk_open, LV_EVENT_CLICKED, NULL);
      }
@@ -5242,7 +5021,7 @@ index dd4c9fc..aab845f 100644
      lv_obj_set_pos(s_date, 356 + s_dx / 2, 62);
  
      lv_obj_t *sd = s_sd = panel(s_home, 506 + s_dx, 10, 214, 76, 14);
-@@ -711,7 +728,7 @@ static void build_home(void)
+@@ -711,7 +750,7 @@ static void build_home(void)
      s_gear_dot = red_dot(s_gear, 16);
  
      /* Applications */
@@ -5251,7 +5030,7 @@ index dd4c9fc..aab845f 100644
      lv_obj_set_pos(s_title, 20, 100);
      lv_label_set_long_mode(s_title, LV_LABEL_LONG_DOT);    /* a long folder name stops before Search */
      lv_obj_set_width(s_title, 270 + s_dx / 2);
-@@ -1563,8 +1580,7 @@ static void clk_focus(void)
+@@ -1563,8 +1602,7 @@ static void clk_focus(void)
  /* the note under the fields until something else is said there */
  static void clk_note_default(void)
  {
@@ -5261,7 +5040,7 @@ index dd4c9fc..aab845f 100644
                                    "No clock chip on this board: Wi-Fi sets the time at every start.");
  }
  
-@@ -2118,7 +2134,7 @@ static void refresh_info(void)
+@@ -2118,7 +2156,7 @@ static void refresh_info(void)
      if (bsp_touch_describe(t, sizeof(t))) snprintf(touch, sizeof(touch), ",  touch %s", t);
      snprintf(buf, sizeof(buf),
               "Board         %s%s\n"
@@ -5270,7 +5049,7 @@ index dd4c9fc..aab845f 100644
               "Memory        %u KB internal free,  %u KB PSRAM free\n"
               "SD card       %s,  %d apps%s%s\n"
               "Input         %s",
-@@ -2641,8 +2657,8 @@ static void build_find(void)
+@@ -2641,8 +2679,8 @@ static void build_find(void)
      int grid_h = rows * 134 + 8;
      s_find_scr = lv_obj_create(NULL);
      lv_obj_remove_flag(s_find_scr, LV_OBJ_FLAG_SCROLLABLE);
@@ -5281,7 +5060,7 @@ index dd4c9fc..aab845f 100644
      lv_obj_set_style_bg_grad_dir(s_find_scr, LV_GRAD_DIR_VER, 0);
      s_find_back = wifi_button(s_find_scr, 16, 12, 56, LV_SYMBOL_LEFT, on_find_back);
      s_find_text = lv_textarea_create(s_find_scr);
-@@ -2663,7 +2679,7 @@ static void build_find(void)
+@@ -2663,7 +2701,7 @@ static void build_find(void)
      lv_obj_set_style_anim_duration(s_find_text, 500, LV_PART_CURSOR);
      lv_obj_add_event_cb(s_find_text, on_find_changed, LV_EVENT_VALUE_CHANGED, NULL);
      lv_obj_add_event_cb(s_find_text, on_find_text_pressed, LV_EVENT_PRESSED, NULL);
@@ -5290,7 +5069,7 @@ index dd4c9fc..aab845f 100644
      lv_obj_set_pos(s_find_note, 644 + s_dx, 24);
      s_find_none = wifi_button(s_find_scr, 640 + s_dx, 8, 148, "None", on_find_none);   /* pick mode only */
      lv_obj_add_flag(s_find_none, LV_OBJ_FLAG_HIDDEN);
-@@ -2813,7 +2829,7 @@ static void folder_name_done(const char *text)
+@@ -2813,7 +2851,7 @@ static void folder_name_done(const char *text)
  
  static void tile_menu(const app_entry_t *e)
  {
@@ -5299,7 +5078,7 @@ index dd4c9fc..aab845f 100644
      snprintf(s_target, sizeof(s_target), "%s", e->path);
      snprintf(s_target_name, sizeof(s_target_name), "%s", e->name);
      snprintf(s_target_id, sizeof(s_target_id), "%s", e->id);
-@@ -3239,6 +3255,65 @@ static void on_c6_download(lv_event_t *ev)
+@@ -3239,6 +3277,65 @@ static void on_c6_download(lv_event_t *ev)
      lx_update_online_download_c6();
  }
  
@@ -5365,7 +5144,7 @@ index dd4c9fc..aab845f 100644
  /* A launcher update waiting online: a red dot on the Settings gear and on its
   * Update button. Checked quietly once Wi-Fi is up (after the Store's catalogue
   * fetch), then every 12 hours; never while an app runs. */
-@@ -3792,6 +3867,8 @@ static void poll_keys(void)
+@@ -3792,6 +3889,8 @@ static void poll_keys(void)
              clk_leave(false);
          } else if (back && lv_screen_active() == s_wifi_scr) {
              show_settings();
@@ -5374,15 +5153,7 @@ index dd4c9fc..aab845f 100644
          } else if (back && store_back()) {
              /* a Store screen took it */
          } else if (back && lv_screen_active() == s_pw_scr) {
-@@ -4104,6 +4181,7 @@ static void layout_move(void)
- static void home_task(void *arg)
- {
-     bool was_running = false, confirmed = false, offered = false, layout = false;
-+    camera_init();
-     for (;;) {
-         if (!confirmed && esp_timer_get_time() > CONFIRM_AFTER_US) {
-             lx_update_confirm();
-@@ -4180,6 +4258,8 @@ static void home_task(void *arg)
+@@ -4180,6 +4279,8 @@ static void home_task(void *arg)
          }
          store_tick();
          setup_tick();
@@ -5392,10 +5163,10 @@ index dd4c9fc..aab845f 100644
          if (files_changed() != s_web_seen && lv_screen_active() == s_home &&
              lv_obj_get_child_count(lv_layer_top()) == 0) {            /* not under a menu or message */
 diff --git a/launcher/main/home_ui.h b/launcher/main/home_ui.h
-index 6ada9aa..24d05c5 100644
+index 6ada9aa..d57893c 100644
 --- a/launcher/main/home_ui.h
 +++ b/launcher/main/home_ui.h
-@@ -24,6 +24,19 @@
+@@ -24,6 +24,18 @@
  #define C_ORANGE      lv_color_hex(0xF5A623)
  #define C_RED         lv_color_hex(0xD9453B)
  
@@ -5407,7 +5178,6 @@ index 6ada9aa..24d05c5 100644
 +#define C_HOME_FOCUS  lv_color_hex(0xB9D3F2)
 +
 +/* The camera viewer (camera.c), a tile on the home screen beside the Store */
-+void camera_init(void);                                     /* once, from the home task at start */
 +void camera_open(void);
 +void camera_tick(void);                                     /* from the home task's loop */
 +bool camera_back(void);                                     /* B / Esc: true if the camera screen took it */
