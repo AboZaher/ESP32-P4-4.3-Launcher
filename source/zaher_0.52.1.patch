@@ -3118,7 +3118,7 @@ index 87ecc07..6d55c59 100644
  			fs->winsect = sect;
  		}
 diff --git a/components/lx_common/include/lx_common.h b/components/lx_common/include/lx_common.h
-index 7568dc7..b0ff114 100644
+index 7568dc7..8a42192 100644
 --- a/components/lx_common/include/lx_common.h
 +++ b/components/lx_common/include/lx_common.h
 @@ -6,8 +6,11 @@
@@ -3126,7 +3126,7 @@ index 7568dc7..b0ff114 100644
  #include "sdkconfig.h"
  
 -#define LX_LAUNCHER_VERSION  "0.52.1"
-+#define LX_LAUNCHER_VERSION  "0.52.108"
++#define LX_LAUNCHER_VERSION  "0.52.109"
  #define LX_ABI_STRING        "2.0-preview"
 +/* ZAHER edition: a personal build. The original release's online update would replace it, so it is
 + * never offered (Settings -> Update still takes /sd/update/launcher.bin and the Wi-Fi chip's firmware) */
@@ -3316,10 +3316,18 @@ index ad3889b..d4594e0 100644
 -                                 esp_http_client esp-tls mbedtls json lx_usbdisk lx_common)
 +                                 esp_http_client esp-tls mbedtls json lx_usbdisk lx_common fatfs)
 diff --git a/components/lx_update/include/lx_appstore.h b/components/lx_update/include/lx_appstore.h
-index 754bf33..faa6b42 100644
+index 754bf33..8781e10 100644
 --- a/components/lx_update/include/lx_appstore.h
 +++ b/components/lx_update/include/lx_appstore.h
-@@ -92,6 +92,7 @@ int lx_appstore_percent(void);
+@@ -30,6 +30,7 @@ typedef struct {
+     char author[32];            /* community apps */
+     char description[124];      /* one line for the Store */
+     char category[16];          /* emulators, games, tools, productivity; "" = not given */
++    bool zaher;                 /* ZAHER edition: from the owner's private list (lx_zaher.h); url and icon are "zhr:<file>" */
+     char needs[32];             /* codec modules it uses, "h264,..." ("" = none): installed with it */
+ } lx_appstore_app_t;
+ 
+@@ -92,6 +93,7 @@ int lx_appstore_percent(void);
   * data files and icons are still coming). Then lx_appstore_app() may be copied. */
  bool lx_appstore_listed(void);
  const char *lx_appstore_error(void);
@@ -3329,10 +3337,10 @@ index 754bf33..faa6b42 100644
  long lx_appstore_codec_bytes(const lx_appstore_app_t *a);
 diff --git a/components/lx_update/include/lx_zaher.h b/components/lx_update/include/lx_zaher.h
 new file mode 100644
-index 0000000..ed21eab
+index 0000000..2220942
 --- /dev/null
 +++ b/components/lx_update/include/lx_zaher.h
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,42 @@
 +/*
 + * ZAHER edition: private updates (docs/ZAHER_UPDATES.md).
 + *
@@ -3342,6 +3350,8 @@ index 0000000..ed21eab
 + */
 +#pragma once
 +#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
 +
 +#define LX_ZAHER_DIR     "/sd/ZAHER"
 +#define LX_ZAHER_KEY     LX_ZAHER_DIR "/zaher.key"
@@ -3363,14 +3373,32 @@ index 0000000..ed21eab
 +void lx_zaher_reset(void);
 +const char *lx_zaher_text(void);
 +bool lx_zaher_has_key(void);
++/* For the Store (lx_appstore.c), from its own task; they wait for a running sync. The owner's list, decrypted
++ * (JSON, heap_caps_free it): NULL without a key, with the switch closed or offline. */
++char *lx_zaher_catalogue(void);
++/* A file of the list ("files/x.zhr"), decrypted: *data .. *len inside the returned block (heap_caps_free that).
++ * NULL: why says why */
++uint8_t *lx_zaher_blob(const char *src, size_t max, uint8_t **data, size_t *len, char *why, size_t why_len);
++/* The Store put the file with this SHA-256 at path: a sync doesn't fetch it again */
++void lx_zaher_installed(const char *path, const char *sha);
++
 +bool lx_zaher_launcher_ready(void);     /* this sync put a newer launcher in /sd/update/launcher.bin */
 diff --git a/components/lx_update/lx_appstore.c b/components/lx_update/lx_appstore.c
-index 3e0800e..c4cc190 100644
+index 3e0800e..92e0f2c 100644
 --- a/components/lx_update/lx_appstore.c
 +++ b/components/lx_update/lx_appstore.c
-@@ -33,7 +33,11 @@
+@@ -26,14 +26,20 @@
+  * are kept in /launcher/store/<id>.png on the preferred storage volume for the Store's list.
+  * data (0.50+) are free game data packs (Doom and Quake shareware, Tyrian 2.1, gngeo's data file): zips
+  * unpacked into a folder of the volume (roms/doom); a file already there is never replaced.
++ * ZAHER edition: the apps of the owner's private list (lx_zaher.h) come last, category "zaher".
+  */
+ #include "lx_appstore.h"
+ #include "bsp.h"
+ #include "esp_attr.h"     /* EXT_RAM_BSS_ATTR */
  #include "lx_http.h"
  #include "lx_usbdisk.h"
++#include "lx_zaher.h"
  #include "lx_zip.h"
 +#include "lx_common.h"
 +#include "ff.h"
@@ -3380,7 +3408,17 @@ index 3e0800e..c4cc190 100644
  #include <stdio.h>
  #include <stdlib.h>
  #include <string.h>
-@@ -63,7 +67,7 @@ static const char *TAG = "lx_appstore";
+@@ -52,7 +58,8 @@ static const char *TAG = "lx_appstore";
+ #define URL_OVERRIDE  "/sd/update/apps_url.txt"
+ #define CATALOGUE_MAX (256 * 1024)     /* apps.json, read into PSRAM: 56 KB with 79 apps */
+ #define CHUNK         8192
+-#define MAX_FOLDERS   8
++#define MAX_FOLDERS   10
++#define ZHR           "zhr:"           /* ZAHER edition: a file of the private list, not a URL */
+ #define GAMEPADS_FILE "/sd/config/gamepads.txt"
+ #define PADS_DIR      "/sd/config/pads"
+ #define NEOGEO_DIR    "/sd/roms/neogeo"
+@@ -63,7 +70,7 @@ static const char *TAG = "lx_appstore";
  static volatile lx_appstore_state_t s_state;
  static volatile int s_percent;
  static volatile bool s_listed;          /* this fetch has parsed the catalogue */
@@ -3389,7 +3427,122 @@ index 3e0800e..c4cc190 100644
  static lx_appstore_app_t *s_apps;
  static int s_count;
  static EXT_RAM_BSS_ATTR struct { char name[24]; char icon[192]; } s_folders[MAX_FOLDERS];
-@@ -565,14 +569,27 @@ static void make_dirs(const char *path)
+@@ -157,6 +164,15 @@ static void copy_str(char *dst, size_t len, cJSON *o, const char *key)
+ 
+ static bool download(const char *url, const char *path, const char *sha, long size, bool progress);
+ 
++static bool data_sha_ok(const uint8_t *data, size_t len, const char *sha)
++{
++    uint8_t h[32];
++    char hex[65];
++    mbedtls_sha256(data, len, h, 0);
++    for (int i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", h[i]);
++    return !strcasecmp(hex, sha);
++}
++
+ static void stream_task(void *arg)
+ {
+     (void)arg;
+@@ -166,6 +182,24 @@ static void stream_task(void *arg)
+         vTaskDelete(NULL);
+         return;
+     }
++    if (!strncmp(e->url, ZHR, 4)) {
++        size_t len = 0;
++        uint8_t *data, *b = lx_zaher_blob(e->url + 4, (size_t)e->size, &data, &len, s_why, sizeof(s_why));
++        void *img = b && len == (size_t)e->size && data_sha_ok(data, len, e->sha256) ?
++                    heap_caps_aligned_alloc(64, len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : NULL;
++        if (img) memcpy(img, data, len);
++        heap_caps_free(b);
++        if (!img) {
++            fail("The app could not be loaded. Try again.");
++        } else {
++            s_stream.image = img;
++            s_stream.image_len = len;
++            s_percent = 100;
++            s_state = LX_APPSTORE_DONE;
++        }
++        vTaskDelete(NULL);
++        return;
++    }
+     void *image = heap_caps_aligned_alloc(64, (size_t)e->size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+     uint8_t *chunk = heap_caps_aligned_alloc(64, CHUNK, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+     esp_http_client_handle_t c = image && chunk ? lx_http_new(e->url) : NULL;
+@@ -247,7 +281,7 @@ void lx_appstore_stream(int i)
+     s_percent = 0;
+     s_state = LX_APPSTORE_BUSY;
+     s_error[0] = s_why[0] = 0;
+-    if (xTaskCreate(stream_task, "lx_appstream", 8192, NULL, 3, NULL) != pdPASS)
++    if (xTaskCreate(stream_task, "lx_appstream", 10240, NULL, 3, NULL) != pdPASS)
+         fail("Could not start the PSRAM download.");
+ }
+ 
+@@ -401,6 +435,8 @@ static bool parse_app(cJSON *a, bool community)
+     copy_str(e->sha256, sizeof(e->sha256), a, "sha256");
+     copy_str(e->description, sizeof(e->description), a, "description");
+     copy_str(e->category, sizeof(e->category), a, "category");
++    if (!strcasecmp(e->category, "zaher")) e->category[0] = 0;  /* only zaher_apps() says that */
++    if (!strncmp(e->id, "zaher.", 6) && strncmp(e->url, ZHR, 4)) return false;
+     cJSON *need;
+     cJSON_ArrayForEach(need, cJSON_GetObjectItem(a, "needs")) {
+         if (!cJSON_IsString(need) || !codec_name_ok(need->valuestring) ||
+@@ -425,6 +461,45 @@ static bool parse_app(cJSON *a, bool community)
+     return true;
+ }
+ 
++/* ZAHER edition: the private list's apps, after everybody else's */
++static int zaher_apps(void)
++{
++    char *text = lx_zaher_catalogue();
++    if (!text) return 0;
++    cJSON *j = cJSON_Parse(text), *a;
++    heap_caps_free(text);
++    int from = s_count;
++    cJSON_ArrayForEach(a, cJSON_GetObjectItem(j, "apps")) {
++        cJSON *ic = cJSON_GetObjectItem(a, "icon"), *b = cJSON_CreateObject(), *v;
++        static const char *const k_same[] = { "id", "name", "version", "dir", "file", "sha256", "size", "description" };
++        for (size_t i = 0; i < sizeof(k_same) / sizeof(k_same[0]); i++)
++            if ((v = cJSON_GetObjectItem(a, k_same[i]))) cJSON_AddItemToObject(b, k_same[i], cJSON_Duplicate(v, true));
++        char src[128], url[140];
++        copy_str(src, sizeof(src), a, "src");
++        snprintf(url, sizeof(url), ZHR "%s", src);
++        if (src[0]) cJSON_AddStringToObject(b, "url", url);
++        copy_str(src, sizeof(src), ic, "src");
++        snprintf(url, sizeof(url), ZHR "%s", src);
++        if (src[0]) cJSON_AddStringToObject(b, "icon", url);
++        cJSON_AddStringToObject(b, "folder", LX_ZAHER_FOLDER);
++        if (parse_app(b, false)) {
++            s_apps[s_count - 1].zaher = true;
++            snprintf(s_apps[s_count - 1].category, sizeof(s_apps[0].category), "zaher");
++        }
++        cJSON_Delete(b);
++    }
++    cJSON *fi = cJSON_GetObjectItem(j, "folder_icon");
++    if (fi && s_nfolders < MAX_FOLDERS) {
++        char src[128];
++        copy_str(src, sizeof(src), fi, "src");
++        snprintf(s_folders[s_nfolders].name, sizeof(s_folders[0].name), "%s", LX_ZAHER_FOLDER);
++        snprintf(s_folders[s_nfolders].icon, sizeof(s_folders[0].icon), ZHR "%s", src);
++        if (src[0]) s_nfolders++;
++    }
++    cJSON_Delete(j);
++    return s_count - from;
++}
++
+ /* A path relative to the volume: no "..", no leading or doubled '/', no '\\' or ':' */
+ static bool rel_path_ok(const char *p)
+ {
+@@ -527,7 +602,8 @@ static void fetch_task(void *arg)
+             s_nfolders++;
+         }
+         parse_data(cJSON_GetObjectItem(j, "data"));
+-        ESP_LOGI(TAG, "catalogue: %d apps, %d community, %d data packs", own, s_count - own, s_ndata);
++        int zaher = zaher_apps();
++        ESP_LOGI(TAG, "catalogue: %d apps, %d community, %d data packs, %d ZAHER", own, s_count - own - zaher, s_ndata, zaher);
+         s_listed = true;                /* the list can be shown: data files and icons follow */
+         data_files_sync(j);
+         cJSON_Delete(j);                /* not needed for the icons: free it before their downloads */
+@@ -565,14 +641,27 @@ static void make_dirs(const char *path)
      }
  }
  
@@ -3418,7 +3571,7 @@ index 3e0800e..c4cc190 100644
      esp_http_client_handle_t c = lx_http_new(url);
      mbedtls_sha256_context ctx;
      mbedtls_sha256_init(&ctx);
-@@ -591,7 +608,8 @@ static bool download(const char *url, const char *path, const char *sha, long si
+@@ -591,7 +680,8 @@ static bool download(const char *url, const char *path, const char *sha, long si
          mbedtls_sha256_update(&ctx, buf, n);
          if (fwrite(buf, 1, n, f) != (size_t)n) {
              ok = false;
@@ -3428,7 +3581,7 @@ index 3e0800e..c4cc190 100644
          }
          got += n;
          if (progress && size) s_percent = (int)((long long)got * s_pct_span / size);
-@@ -599,7 +617,11 @@ static bool download(const char *url, const char *path, const char *sha, long si
+@@ -599,7 +689,11 @@ static bool download(const char *url, const char *path, const char *sha, long si
      uint8_t hash[32];
      mbedtls_sha256_finish(&ctx, hash);
      mbedtls_sha256_free(&ctx);
@@ -3441,7 +3594,7 @@ index 3e0800e..c4cc190 100644
      free(buf);
      if (c) {
          esp_http_client_close(c);
-@@ -619,9 +641,25 @@ static bool download(const char *url, const char *path, const char *sha, long si
+@@ -619,9 +713,61 @@ static bool download(const char *url, const char *path, const char *sha, long si
          return false;
      }
      remove(path);                       /* FAT rename doesn't replace */
@@ -3452,9 +3605,45 @@ index 3e0800e..c4cc190 100644
 +    return false;
  }
  
++/* ZAHER edition: a file of the private list, decrypted and checked in memory, then through path.tmp as above */
++static bool download_zhr(const char *src, const char *path, const char *sha, long size, bool progress)
++{
++    size_t len = 0;
++    uint8_t *data, *b = lx_zaher_blob(src, size > 0 ? (size_t)size : 1024 * 1024, &data, &len, s_why, sizeof(s_why));
++    if (!b) return false;
++    if (progress) s_percent = s_pct_span * 9 / 10;
++    if ((size > 0 && len != (size_t)size) || (sha && !data_sha_ok(data, len, sha))) {
++        snprintf(s_why, sizeof(s_why), "damaged (SHA-256)");
++        heap_caps_free(b);
++        return false;
++    }
++    char tmp[168];
++    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
++    make_dirs(path);
++    errno = 0;
++    FILE *f = fopen(tmp, "wb");
++    bool ok = f != NULL;
++    for (size_t d = 0; ok && d < len; d += CHUNK) {
++        size_t n = len - d < CHUNK ? len - d : CHUNK;
++        ok = fwrite(data + d, 1, n, f) == n;
++    }
++    if (f && fclose(f) != 0) ok = false;
++    if (ok) {
++        remove(path);
++        ok = rename(tmp, path) == 0;
++    }
++    if (!ok) {
++        snprintf(s_why, sizeof(s_why), "card: write failed, %.30s", file_error());
++        remove(tmp);
++    }
++    heap_caps_free(b);
++    return ok;
++}
++
 +/* What the user waits for (progress) is tried three times: a weak Wi-Fi signal drops some */
 +static bool download(const char *url, const char *path, const char *sha, long size, bool progress)
 +{
++    if (!strncmp(url, ZHR, 4)) return download_zhr(url + 4, path, sha, size, progress);     /* tries again by itself */
 +    for (int tries = 1; ; tries++) {
 +        if (download_once(url, path, sha, size, progress)) return true;
 +        if (!progress || tries == 3) return false;
@@ -3468,7 +3657,15 @@ index 3e0800e..c4cc190 100644
  static const char *folder_icon_url(const char *folder)
  {
      for (int i = 0; i < s_nfolders; i++)
-@@ -755,6 +793,7 @@ void lx_appstore_install(int i, const char *papp_path, const char *icon_path, co
+@@ -640,6 +786,7 @@ static void install_task(void *arg)
+         vTaskDelete(NULL);
+         return;
+     }
++    if (e->zaher) lx_zaher_installed(s_job.papp, e->sha256);
+     if (e->icon[0] && s_job.icon[0]) download(e->icon, s_job.icon, NULL, 0, false);   /* optional */
+     struct stat st;
+     const char *fi = folder_icon_url(e->folder);
+@@ -755,6 +902,7 @@ void lx_appstore_install(int i, const char *papp_path, const char *icon_path, co
      snprintf(s_job.papp, sizeof(s_job.papp), "%s", papp_path);
      snprintf(s_job.icon, sizeof(s_job.icon), "%s", icon_path ? icon_path : "");
      snprintf(s_job.folder_icon, sizeof(s_job.folder_icon), "%s", folder_icon_path ? folder_icon_path : "");
@@ -3503,16 +3700,19 @@ index 0c14b47..628533f 100644
      cJSON_Delete(j);
 diff --git a/components/lx_update/lx_zaher.c b/components/lx_update/lx_zaher.c
 new file mode 100644
-index 0000000..bd539d5
+index 0000000..13d6cd9
 --- /dev/null
 +++ b/components/lx_update/lx_zaher.c
-@@ -0,0 +1,335 @@
+@@ -0,0 +1,424 @@
 +/*
 + * ZAHER edition: private updates, see lx_zaher.h and docs/ZAHER_UPDATES.md.
 + *
 + * Every file is read whole into PSRAM, decrypted and checked there, and only then written (beside the old one,
 + * which it replaces when complete). /sd/ZAHER/state.txt has "sha256 path" of each file installed: a file whose
 + * line is current but which is gone was deleted by the user and is not brought back.
++ *
++ * Apps are offered in the Store (category "ZAHER Apps"), which installs them. A sync only updates the ones on the
++ * card and says once when the list has a new one ("store/<id>" lines in state.txt).
 + */
 +#include "lx_zaher.h"
 +#include "lx_zaher_core.h"
@@ -3527,6 +3727,7 @@ index 0000000..bd539d5
 +#include "esp_heap_caps.h"
 +#include "esp_log.h"
 +#include "freertos/FreeRTOS.h"
++#include "freertos/semphr.h"
 +#include "freertos/task.h"
 +#include "lx_common.h"
 +#include "lx_http.h"
@@ -3545,6 +3746,21 @@ index 0000000..bd539d5
 +static char s_text[200], s_why[64];
 +static zhr_key_t s_key;
 +static char *s_installed;               /* state.txt's text, STATE_MAX in PSRAM */
++static SemaphoreHandle_t s_lock;        /* s_key, s_why, s_installed: a sync, or one of the Store's calls */
++
++static bool lock(int seconds)
++{
++    static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
++    if (!s_lock) {
++        SemaphoreHandle_t m = xSemaphoreCreateMutex();
++        portENTER_CRITICAL(&mux);
++        if (!s_lock) { s_lock = m; m = NULL; }
++        portEXIT_CRITICAL(&mux);
++        if (m) vSemaphoreDelete(m);
++    }
++    return s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(seconds * 1000)) == pdTRUE;
++}
++static void unlock(void) { xSemaphoreGive(s_lock); }
 +
 +lx_zaher_state_t lx_zaher_state(void) { return s_state; }
 +void lx_zaher_reset(void)             { if (s_state != LX_ZAHER_BUSY) s_state = LX_ZAHER_IDLE; }
@@ -3724,17 +3940,28 @@ index 0000000..bd539d5
 +
 +static void sync_all(cJSON *j)
 +{
-+    int apps = 0, files = 0, failed = 0;
-+    char path[192], last[48] = "", why[64] = "";
-+    mkdir("/sd/apps", 0775);
-+    mkdir("/sd/apps/" LX_ZAHER_FOLDER, 0775);
++    int apps = 0, files = 0, failed = 0, fresh = 0;
++    char path[192], last[48] = "", news[48] = "", why[64] = "";
++    struct stat ast;
 +    cJSON *e, *icon = cJSON_GetObjectItem(j, "folder_icon");
-+    if (icon) file_sync(icon, "/sd/apps/" LX_ZAHER_FOLDER "/icon.png");
++    if (icon && stat("/sd/apps/" LX_ZAHER_FOLDER, &ast) == 0) file_sync(icon, "/sd/apps/" LX_ZAHER_FOLDER "/icon.png");
 +    cJSON_ArrayForEach(e, cJSON_GetObjectItem(j, "apps")) {
 +        const char *dir = str(e, "dir"), *file = str(e, "file");
 +        size_t n = strlen(file);
 +        if (!zhr_name_ok(dir) || !zhr_name_ok(file) || n < 6 || strcasecmp(file + n - 5, ".papp")) continue;
++        char seen[64];
++        snprintf(seen, sizeof(seen), "store/%s", str(e, "id"));
 +        snprintf(path, sizeof(path), "/sd/apps/" LX_ZAHER_FOLDER "/%s/%s", dir, file);
++        bool known = *state_find(seen) || *state_find(path);
++        bool have = stat(path, &ast) == 0;
++        if (!*state_find(seen) && strlen(str(e, "sha256")) == 64) state_set(seen, str(e, "sha256"));
++        if (!have) {                                /* the Store has it, for whoever wants it */
++            if (!known) {
++                fresh++;
++                snprintf(news, sizeof(news), "%s", str(e, "name"));
++            }
++            continue;
++        }
 +        int r = file_sync(e, path);
 +        if (r < 0) {
 +            failed++;
@@ -3777,12 +4004,14 @@ index 0000000..bd539d5
 +    }
 +    int n = 0;
 +    s_text[0] = 0;
-+    if (apps == 1) n = snprintf(s_text, sizeof(s_text), "%s is in the ZAHER folder.", last);
-+    else if (apps) n = snprintf(s_text, sizeof(s_text), "%d apps are new or updated in the ZAHER folder.", apps);
++    if (apps == 1) n = snprintf(s_text, sizeof(s_text), "%s was updated.", last);
++    else if (apps) n = snprintf(s_text, sizeof(s_text), "%d ZAHER apps were updated.", apps);
++    if (fresh == 1) n += snprintf(s_text + n, sizeof(s_text) - n, "%sNew in the Store, ZAHER Apps: %s", n ? "\n" : "", news);
++    else if (fresh) n += snprintf(s_text + n, sizeof(s_text) - n, "%s%d new apps in the Store, ZAHER Apps.", n ? "\n" : "", fresh);
 +    if (files) n += snprintf(s_text + n, sizeof(s_text) - n, "%s%d new file%s in /ZAHER on the card.", n ? "\n" : "", files,
 +                             files == 1 ? "" : "s");
 +    if (failed) snprintf(s_text + n, sizeof(s_text) - n, "%s%d not downloaded: %s", n ? "\n" : "", failed, why);
-+    s_state = apps || files ? LX_ZAHER_UPDATED : failed ? LX_ZAHER_FAILED : LX_ZAHER_LATEST;
++    s_state = apps || files || fresh ? LX_ZAHER_UPDATED : failed ? LX_ZAHER_FAILED : LX_ZAHER_LATEST;
 +}
 +
 +static void fail(const char *what)
@@ -3797,6 +4026,12 @@ index 0000000..bd539d5
 +    uint8_t *b, *data;
 +    s_launcher = false;
 +    s_text[0] = 0;
++    if (!lock(120)) {
++        snprintf(s_why, sizeof(s_why), "busy");
++        fail("Could not read the ZAHER list");
++        vTaskDelete(NULL);
++        return;
++    }
 +    if (!key_read(&s_key)) {
 +        s_state = LX_ZAHER_NO_KEY;
 +    } else if (!(b = fetch("SWITCH.txt", 4096, &len))) {
@@ -3829,8 +4064,59 @@ index 0000000..bd539d5
 +        }
 +    }
 +    memset(&s_key, 0, sizeof(s_key));
++    unlock();
 +    ESP_LOGI(TAG, "done: %d %s", s_state, s_text);
 +    vTaskDelete(NULL);
++}
++
++char *lx_zaher_catalogue(void)
++{
++    char *json = NULL;
++    size_t len = 0;
++    uint8_t *b, *data;
++    if (!lx_zaher_has_key() || !lock(30)) return NULL;
++    if (key_read(&s_key) && (b = fetch("SWITCH.txt", 4096, &len))) {
++        bool open = zhr_switch_open((char *)b);
++        heap_caps_free(b);
++        if (open && (b = fetch_open("catalogue.zhr", CATALOGUE_MAX, &data, &len))) {
++            memmove(b, data, len + 1);
++            json = (char *)b;
++        }
++    }
++    memset(&s_key, 0, sizeof(s_key));
++    unlock();
++    return json;
++}
++
++uint8_t *lx_zaher_blob(const char *src, size_t max, uint8_t **data, size_t *len, char *why, size_t why_len)
++{
++    uint8_t *b = NULL;
++    if (!zhr_path_ok(src) || !lock(120)) {
++        snprintf(why, why_len, "busy, try again");
++        return NULL;
++    }
++    if (!key_read(&s_key)) snprintf(why, why_len, "no zaher.key on the card");
++    else if (!(b = fetch_open(src, max + ZHR_HEAD + ZHR_TAG, data, len))) snprintf(why, why_len, "%s", s_why);
++    memset(&s_key, 0, sizeof(s_key));
++    unlock();
++    return b;
++}
++
++void lx_zaher_installed(const char *path, const char *sha)
++{
++    if (!lock(120)) return;             /* only costs one more download */
++    s_installed = heap_caps_calloc(1, STATE_MAX, MALLOC_CAP_SPIRAM);
++    if (s_installed) {
++        FILE *f = fopen(STATE_FILE, "r");
++        if (f) {
++            fread(s_installed, 1, STATE_MAX - 1, f);
++            fclose(f);
++        }
++        state_set(path, sha);
++        heap_caps_free(s_installed);
++        s_installed = NULL;
++    }
++    unlock();
 +}
 +
 +void lx_zaher_sync(void)
@@ -3976,10 +4262,10 @@ index d42dc55..11ef6f1 100644
                           p_enum_driver->single_thread.parent_port_num,
 diff --git a/docs/ZAHER_UPDATES.md b/docs/ZAHER_UPDATES.md
 new file mode 100644
-index 0000000..5038f52
+index 0000000..c1dea41
 --- /dev/null
 +++ b/docs/ZAHER_UPDATES.md
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,17 @@
 +# ZAHER edition: private updates
 +
 +Boards whose SD card has `/ZAHER/zaher.key` get the owner's apps, files and launcher versions from a public GitHub
@@ -3987,7 +4273,8 @@ index 0000000..5038f52
 +
 +- `zaher/SWITCH.txt`: the owner's switch. First word `open` = updates on, anything else = off. Edited on github.com.
 +- `zaher/catalogue.zhr`: the encrypted list. `zaher/files/*.zhr`: the encrypted files, under random names.
-+- Apps go to `/sd/apps/ZAHER` (the ZAHER folder on the home screen), other files to `/sd/ZAHER`.
++- Apps are offered in the Store, category **ZAHER Apps** (0.52.109+), and go to `/sd/apps/ZAHER` when installed there.
++  A sync updates the installed ones and tells once about a new one. Other files go to `/sd/ZAHER` by themselves.
 +- A newer launcher goes to `/sd/update/launcher.bin` and is offered like one copied there by hand.
 +- When: 15 s after Wi-Fi is up, every 6 hours, and when the ZAHER folder is opened (at most once a minute).
 +- An app the user deleted is not brought back until it has a new version (`/sd/ZAHER/state.txt`).
@@ -5261,18 +5548,40 @@ index aa765c3..ad7f09b 100644
          }
          lv_label_set_text(s_inst_label[i], buf);
 diff --git a/launcher/main/store.c b/launcher/main/store.c
-index 8a39d68..c8c7ced 100644
+index 8a39d68..10aad8f 100644
 --- a/launcher/main/store.c
 +++ b/launcher/main/store.c
-@@ -48,7 +48,7 @@ static const char *TAG = "store";
+@@ -48,24 +48,24 @@ static const char *TAG = "store";
  #define MAX_ITEMS    (LX_APPSTORE_MAX + LX_APPSTORE_DATA_MAX + 48)
  #define NKEYS        (LX_APPSTORE_MAX + LX_APPSTORE_DATA_MAX)
  #define DATA_KEY(d)  (LX_APPSTORE_MAX + (d))    /* queue key of data pack d; an app's is its catalogue index */
 -#define MAX_FAILS    3                          /* failures in a row: the rest of the queue is dropped */
 +#define MAX_FAILS    5                          /* failures in a row: the rest of the queue is dropped */
  
- enum { CAT_ALL, CAT_EMU, CAT_GAMES, CAT_TOOLS, CAT_PROD, CAT_EDU, CAT_DATA, CAT_COMMUNITY, CAT_INSTALLED, CAT_N };
+-enum { CAT_ALL, CAT_EMU, CAT_GAMES, CAT_TOOLS, CAT_PROD, CAT_EDU, CAT_DATA, CAT_COMMUNITY, CAT_INSTALLED, CAT_N };
++enum { CAT_ALL, CAT_ZAHER, CAT_EMU, CAT_GAMES, CAT_TOOLS, CAT_PROD, CAT_EDU, CAT_DATA, CAT_COMMUNITY, CAT_INSTALLED, CAT_N };
  #define CAT_LAST_KEY CAT_EDU        /* categories an app can name in the catalogue */
+ static const char *const k_cat_name[CAT_N] = {
+-    "All apps", "Emulators", "Games", "Tools", "Productivity", "Education", "Game data", "Community", "Installed",
++    "All apps", "ZAHER Apps", "Emulators", "Games", "Tools", "Productivity", "Education", "Game data", "Community", "Installed",
+ };
+ static const char *const k_cat_symbol[CAT_N] = {
+-    LV_SYMBOL_LIST, LV_SYMBOL_VIDEO, LV_SYMBOL_PLAY, LV_SYMBOL_SETTINGS, LV_SYMBOL_EDIT, LV_SYMBOL_FILE,
++    LV_SYMBOL_LIST, LV_SYMBOL_HOME, LV_SYMBOL_VIDEO, LV_SYMBOL_PLAY, LV_SYMBOL_SETTINGS, LV_SYMBOL_EDIT, LV_SYMBOL_FILE,
+     LV_SYMBOL_DRIVE, LV_SYMBOL_SHUFFLE, LV_SYMBOL_SD_CARD,
+ };
+-static const char *const k_cat_key[CAT_N] = { "", "emulators", "games", "tools", "productivity", "education" };
++static const char *const k_cat_key[CAT_N] = { "", "zaher", "emulators", "games", "tools", "productivity", "education" };
+ 
+ typedef struct {
+     int cat;                    /* catalogue index, -1 = only on the card (or a data pack) */
+     int data;                   /* data pack index, -1 = an app */
+     bool have;                  /* data pack: on the card or a USB drive */
+-    uint8_t category;           /* CAT_EMU .. CAT_LAST_KEY; CAT_ALL = none given */
++    uint8_t category;           /* CAT_ZAHER, CAT_EMU .. CAT_LAST_KEY; CAT_ALL = none given */
+     bool community;
+     char id[32];
+     char name[32];
 @@ -92,6 +92,7 @@ static int16_t s_queue[NKEYS];          /* keys: catalogue index or DATA_KEY();
  static int s_nqueue;
  static int s_doing = -1;                /* key being installed */
@@ -5281,7 +5590,17 @@ index 8a39d68..c8c7ced 100644
  static int s_fails;                     /* failures in a row */
  static char s_root_pref[16];            /* store_set_root(): volume for new installs, "" = SD first */
  static char s_status_text[128];
-@@ -375,7 +376,10 @@ static int item_key(const item_t *it)
+@@ -117,7 +118,8 @@ static void detail_show(void);
+ 
+ static uint8_t category_of(const char *key, const char *id)
+ {
+-    for (int c = CAT_EMU; c <= CAT_LAST_KEY; c++)
++    if (strncmp(id, "zaher.", 6) == 0) return CAT_ZAHER;        /* ZAHER edition: also the ones only on the card */
++    for (int c = CAT_ZAHER; c <= CAT_LAST_KEY; c++)
+         if (strcmp(key, k_cat_key[c]) == 0) return c;
+     if (strncmp(id, "emu.", 4) == 0) return CAT_EMU;            /* the project's id prefixes */
+     if (strncmp(id, "game.", 5) == 0) return CAT_GAMES;
+@@ -375,7 +377,10 @@ static int item_key(const item_t *it)
  
  static void queue_drop_all(void)
  {
@@ -5293,7 +5612,7 @@ index 8a39d68..c8c7ced 100644
      s_nqueue = 0;
  }
  
-@@ -391,6 +395,7 @@ static void install_next(void)
+@@ -391,6 +396,7 @@ static void install_next(void)
      if (!app_storage(&root)) {
          s_doing = -1;
          s_result[i] = STORE_Q_FAILED;
@@ -5301,7 +5620,26 @@ index 8a39d68..c8c7ced 100644
          queue_drop_all();
          snprintf(s_status_text, sizeof(s_status_text), "Mount an SD card or USB drive to install apps.");
          redraw();
-@@ -1411,6 +1416,12 @@ store_q_t store_queue_state(const char *id, int *percent)
+@@ -768,6 +774,8 @@ static void list_show(void)
+              "Connect to Wi-Fi (Settings, Wi-Fi) to see the apps online. Installed shows the apps on the card.");
+     else if (!s_nrows && (s_tab == CAT_PROD || s_tab == CAT_EDU))
+         note(s_list, "No apps here yet.\n\nMade one? Share it: see \"Sharing your app\" in the launcher's README on GitHub.");
++    else if (!s_nrows && s_tab == CAT_ZAHER)
++        note(s_list, "No ZAHER apps to show. They need the file ZAHER/zaher.key on the SD card, and the updates open.");
+     else if (!s_nrows && s_tab == CAT_DATA)
+         note(s_list, "No game data in the Store yet.");
+     else if (!s_nrows && s_tab == CAT_COMMUNITY)
+@@ -1282,7 +1290,8 @@ void store_build(void)
+ 
+     lv_obj_t *rail = ui_panel(s_scr, 16, 72, 176, 396 + dy, 14);
+     lv_obj_set_style_pad_all(rail, 6, 0);
+-    int step = dy >= 40 ? 50 : 42;      /* 9 rows fit the 480-high screen too */
++    int step = (384 + dy - 12) / CAT_N;     /* all rows fit, on the 480-high screen too */
++    if (step > 50) step = 50;
+     for (int c = 0; c < CAT_N; c++)     /* a small gap above Community and above Installed */
+         s_rail[c] = rail_button(rail, c * step + (c >= CAT_COMMUNITY) * 4 + (c >= CAT_INSTALLED) * 4,
+                                 step >= 46 ? 42 : step - 4, c);
+@@ -1411,6 +1420,12 @@ store_q_t store_queue_state(const char *id, int *percent)
      return (store_q_t)s_result[key];
  }
  
@@ -5314,7 +5652,7 @@ index 8a39d68..c8c7ced 100644
  void store_queue_cancel(void)
  {
      s_nqueue = 0;                       /* the one being written finishes */
-@@ -1607,6 +1618,7 @@ void store_tick(void)
+@@ -1607,6 +1622,7 @@ void store_tick(void)
          snprintf(s_status_text, sizeof(s_status_text), "%s %s installed", key_name(key), a ? a->version : "");
      } else {
          s_result[key] = STORE_Q_FAILED;
@@ -24386,17 +24724,18 @@ index 0000000..b3aeaf9
 +} finally { Pop-Location }
 diff --git a/tools/zaher_publish.py b/tools/zaher_publish.py
 new file mode 100644
-index 0000000..a4d7482
+index 0000000..4847292
 --- /dev/null
 +++ b/tools/zaher_publish.py
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,147 @@
 +#!/usr/bin/env python3
 +"""ZAHER edition: puts apps, files and launcher versions, encrypted, into a repository's zaher/ folder.
 +
 +    python tools/zaher_publish.py newkey zaher.key --repo owner/name       a new key file (once; keep it private)
 +    python tools/zaher_publish.py --key zaher.key --out <repo> COMMAND ...
 +        init                                       an empty list, the switch closed
-+        app my.papp --id zaher.my --name "My app" --version 1.0.0 [--icon icon.png]     add or replace an app
++        app my.papp --id zaher.my --name "My app" --version 1.0.0 --description "One line" [--icon icon.png]
++                                                   add or replace an app: it shows in the Store, ZAHER Apps
 +        file guide.pdf --path docs/guide.pdf       any other file: /sd/ZAHER/docs/guide.pdf
 +        launcher launcher_x.bin --board guition_p4_7_v3       the app image (not the _full one)
 +        icon folder.png                            the ZAHER folder's icon
@@ -24491,6 +24830,7 @@ index 0000000..a4d7482
 +    s.add_parser("init"); s.add_parser("list")
 +    q = s.add_parser("app"); q.add_argument("papp"); q.add_argument("--id", required=True); q.add_argument("--name", required=True)
 +    q.add_argument("--version", required=True); q.add_argument("--icon")
++    q.add_argument("--description", help="one line in English for the Store, at most 120 characters")
 +    q = s.add_parser("file"); q.add_argument("src"); q.add_argument("--path", required=True)
 +    q = s.add_parser("launcher"); q.add_argument("bin"); q.add_argument("--board", required=True)
 +    q = s.add_parser("icon"); q.add_argument("png")
@@ -24509,6 +24849,10 @@ index 0000000..a4d7482
 +        if rd(a.papp)[:4] != b"PAP2": sys.exit(f"{a.papp}: not a .papp")
 +        e = {"id": a.id, "name": a.name, "version": a.version, "dir": name, "file": name + ".papp", **r.put(rd(a.papp))}
 +        if a.icon: e["icon"] = r.put(rd(a.icon))
++        old = next((x for x in c["apps"] if x["id"] == a.id), {})
++        text = a.description or old.get("description", "")
++        if len(text) > 120 or not text.isascii(): sys.exit("description: plain English letters, at most 120")
++        if text: e["description"] = text
 +        if any(x["dir"] == name and x["id"] != a.id for x in c["apps"]): sys.exit(f"another app uses the folder {name}")
 +        c["apps"] = [x for x in c["apps"] if x["id"] != a.id] + [e]
 +    elif a.cmd == "file":
