@@ -3118,7 +3118,7 @@ index 87ecc07..6d55c59 100644
  			fs->winsect = sect;
  		}
 diff --git a/components/lx_common/include/lx_common.h b/components/lx_common/include/lx_common.h
-index 7568dc7..8a42192 100644
+index 7568dc7..fca6a94 100644
 --- a/components/lx_common/include/lx_common.h
 +++ b/components/lx_common/include/lx_common.h
 @@ -6,8 +6,11 @@
@@ -3126,7 +3126,7 @@ index 7568dc7..8a42192 100644
  #include "sdkconfig.h"
  
 -#define LX_LAUNCHER_VERSION  "0.52.1"
-+#define LX_LAUNCHER_VERSION  "0.52.109"
++#define LX_LAUNCHER_VERSION  "0.52.110"
  #define LX_ABI_STRING        "2.0-preview"
 +/* ZAHER edition: a personal build. The original release's online update would replace it, so it is
 + * never offered (Settings -> Update still takes /sd/update/launcher.bin and the Wi-Fi chip's firmware) */
@@ -5133,7 +5133,7 @@ index 0000000..947112d
 +
 +#endif /* CAMERA_HOST_TEST */
 diff --git a/launcher/main/home.c b/launcher/main/home.c
-index dd4c9fc..bdf2ec0 100644
+index dd4c9fc..efd298c 100644
 --- a/launcher/main/home.c
 +++ b/launcher/main/home.c
 @@ -58,6 +58,7 @@
@@ -5154,14 +5154,32 @@ index dd4c9fc..bdf2ec0 100644
  
  /* Writes a built-in file unless the card has one (of the same size: keep_any = any size) */
  static void embedded_file(const char *path, const uint8_t *start, const uint8_t *end, bool keep_any)
-@@ -308,6 +312,61 @@ static void embedded_file(const char *path, const uint8_t *start, const uint8_t
+@@ -308,6 +312,70 @@ static void embedded_file(const char *path, const uint8_t *start, const uint8_t
      fclose(f);
  }
  
-+/* ZAHER edition, Guition 4.3": apps that came with the first SD files and that Zaher doesn't want are removed, once
++/* ZAHER edition, Guition 4.3" and 7": apps that came with the first SD files and that Zaher doesn't want are removed, once
 + * per list (APPS_OFF); one installed again from the Store later stays. Then what came with them: the
-+ * emulators' data files and their game folders under /sd/roms, only the empty ones (his own games and saves stay). Camera: the Store's app needs a built-in camera, this board has none. */
-+#define APPS_OFF 3
++ * emulators' data files and their game folders under /sd/roms, only the empty ones (his own games and saves stay). Camera (the Store's app, k_gone[0]) needs a built-in camera: it goes on the 4.3", which has none, and stays on the 7". */
++#define APPS_OFF 4
++
++/* The app's .papp and icon, and its directory if nothing else is in it. False: it could not be removed */
++static bool app_files_remove(const char *app)           /* "clock", "Games/doom" */
++{
++    const char *name = strrchr(app, '/');
++    char dir[96], f[160];
++    struct stat st;
++    snprintf(dir, sizeof(dir), APPS_DIR "/%s", app);
++    if (stat(dir, &st) != 0) return true;
++    snprintf(f, sizeof(f), "%s/%s.papp", dir, name ? name + 1 : app);
++    remove(f);
++    if (stat(f, &st) == 0) return false;
++    snprintf(f, sizeof(f), "%s/icon.png", dir);
++    remove(f);
++    rmdir(dir);                                         /* stays if anything else is in it */
++    return true;
++}
++
 +static void apps_remove(void)
 +{
 +    static const char *const k_gone[] = {
@@ -5175,26 +5193,17 @@ index dd4c9fc..bdf2ec0 100644
 +    };
 +    nvs_handle_t h;
 +    uint8_t v = 0;
-+    if (strncmp(bsp_info()->id, "guition_p4_43", 13) || nvs_open("launcher", NVS_READWRITE, &h) != ESP_OK) return;
++    const bool b43 = !strncmp(bsp_info()->id, "guition_p4_43", 13);
++    if ((!b43 && strncmp(bsp_info()->id, "guition_p4_7", 12)) || nvs_open("launcher", NVS_READWRITE, &h) != ESP_OK) return;
 +    nvs_get_u8(h, "apps_off", &v);
 +    bool all = true;
 +    if (v < 2) {
-+        for (size_t i = 0; i < sizeof(k_gone) / sizeof(k_gone[0]); i++) {
-+            const char *name = strrchr(k_gone[i], '/');
-+            char dir[96], f[160];
-+            struct stat st;
-+            snprintf(dir, sizeof(dir), APPS_DIR "/%s", k_gone[i]);
-+            if (stat(dir, &st) != 0) continue;
-+            snprintf(f, sizeof(f), "%s/%s.papp", dir, name ? name + 1 : k_gone[i]);
-+            remove(f);
-+            if (stat(f, &st) == 0) { all = false; continue; }
-+            snprintf(f, sizeof(f), "%s/icon.png", dir);
-+            remove(f);
-+            rmdir(dir);                                 /* stays if anything else is in it */
-+        }
++        for (size_t i = b43 ? 0 : 1; i < sizeof(k_gone) / sizeof(k_gone[0]); i++)
++            if (!app_files_remove(k_gone[i])) all = false;
 +        remove(APPS_DIR "/Emulators/icon.png");
 +        rmdir(APPS_DIR "/Emulators");                   /* stays if apps of his own are in it */
 +    }
++    if (v < 4 && !app_files_remove("epub-reader")) all = false;
 +    if (v < APPS_OFF && all) {
 +        static const char *const k_roms[] = {
 +            "a26", "a78", "a800", "arduboy", "azip", "c64", "col", "descent", "descent2", "duke3d", "gb", "gba", "gbc",
@@ -5216,7 +5225,7 @@ index dd4c9fc..bdf2ec0 100644
  static void community_folder(void)
  {
      static bool done;
-@@ -317,6 +376,8 @@ static void community_folder(void)
+@@ -317,6 +385,8 @@ static void community_folder(void)
      done = true;
      mkdir("/sd/launcher", 0775);
      embedded_file(STORE_ICON, store_png_start, store_png_end, false);
@@ -5225,7 +5234,7 @@ index dd4c9fc..bdf2ec0 100644
      const char *dir = APPS_DIR "/" LX_APPSTORE_COMMUNITY;
      if (stat(dir, &st) != 0) return;
      embedded_file(APPS_DIR "/" LX_APPSTORE_COMMUNITY "/icon.png", folder_community_png_start,
-@@ -418,6 +479,9 @@ static lv_obj_t *make_icon(lv_obj_t *parent, const app_entry_t *e, int size)
+@@ -418,6 +488,9 @@ static lv_obj_t *make_icon(lv_obj_t *parent, const app_entry_t *e, int size)
  /* The Store's tile: first on the main page, not an app on the card */
  static app_entry_t s_store_tile = { .path = "store", .icon = "S:" STORE_ICON, .name = "Store", .id = "launcher.store" };
  static lv_obj_t *s_store_badge;         /* updates waiting, on the tile */
@@ -5235,7 +5244,7 @@ index dd4c9fc..bdf2ec0 100644
  static int s_badge_shown;
  
  /* ── Clicks ────────────────────────────────────────────────────────────── */
-@@ -435,6 +499,7 @@ static void on_tile_click(lv_event_t *ev)
+@@ -435,6 +508,7 @@ static void on_tile_click(lv_event_t *ev)
      if (s_long_press) s_long_press = false;
      else if (s_find_pick) autostart_pick(e->path);
      else if (e == &s_store_tile) store_open(NULL);
@@ -5243,7 +5252,7 @@ index dd4c9fc..bdf2ec0 100644
      else if (e->is_folder) folder_enter(e->name);
      else snprintf(s_launch, sizeof(s_launch), "%s", e->path);
  }
-@@ -527,12 +592,12 @@ static lv_obj_t *app_tile(lv_obj_t *parent, app_entry_t *e, bool menu)
+@@ -527,12 +601,12 @@ static lv_obj_t *app_tile(lv_obj_t *parent, app_entry_t *e, bool menu)
      lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
      focus_style(t, 18);
      lv_obj_set_style_bg_opa(t, LV_OPA_COVER, LV_STATE_FOCUSED);
@@ -5259,7 +5268,7 @@ index dd4c9fc..bdf2ec0 100644
      lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
      lv_obj_set_width(l, 112);
      lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-@@ -551,12 +616,12 @@ static void build_grid(void)
+@@ -551,12 +625,12 @@ static void build_grid(void)
      lv_obj_clean(s_grid);
      s_store_badge = NULL;
      int shown = 0;
@@ -5275,7 +5284,7 @@ index dd4c9fc..bdf2ec0 100644
              s_store_badge = label(t, &lv_font_montserrat_16, C_TEXT, "");
              lv_obj_set_style_bg_opa(s_store_badge, LV_OPA_COVER, 0);
              lv_obj_set_style_bg_color(s_store_badge, C_RED, 0);
-@@ -570,7 +635,7 @@ static void build_grid(void)
+@@ -570,7 +644,7 @@ static void build_grid(void)
          }
      }
      if (!shown) {
@@ -5284,7 +5293,7 @@ index dd4c9fc..bdf2ec0 100644
                              "This folder is empty. To add an app, hold it or press X on the main page." :
                              "No apps on the SD card yet: open the Store to get some.");
          lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-@@ -618,9 +683,9 @@ static void home_focus_list(void)
+@@ -618,9 +692,9 @@ static void home_focus_list(void)
      for (int i = 0; i < s_nfocus; i++) still_there |= s_focusable[i] == keep;
      s_focused = NULL;
      lv_obj_t *first = s_nfocus ? s_focusable[0] : NULL;
@@ -5297,7 +5306,7 @@ index dd4c9fc..bdf2ec0 100644
      focus_set(still_there ? keep : first);
      if (!still_there) lv_obj_scroll_to_y(s_grid, 0, LV_ANIM_OFF);
  }
-@@ -653,16 +718,24 @@ static void build_home(void)
+@@ -653,16 +727,24 @@ static void build_home(void)
  {
      s_home = lv_obj_create(NULL);
      lv_obj_remove_flag(s_home, LV_OBJ_FLAG_SCROLLABLE);
@@ -5330,7 +5339,7 @@ index dd4c9fc..bdf2ec0 100644
      lv_obj_set_pos(sub, 22, 62);
  
      {                                                   /* the clock opens its setup (time zone: every board) */
-@@ -676,9 +749,9 @@ static void build_home(void)
+@@ -676,9 +758,9 @@ static void build_home(void)
          lv_obj_set_style_bg_opa(s_clk_area, LV_OPA_COVER, LV_STATE_PRESSED);
          lv_obj_add_event_cb(s_clk_area, on_clk_open, LV_EVENT_CLICKED, NULL);
      }
@@ -5342,7 +5351,7 @@ index dd4c9fc..bdf2ec0 100644
      lv_obj_set_pos(s_date, 356 + s_dx / 2, 62);
  
      lv_obj_t *sd = s_sd = panel(s_home, 506 + s_dx, 10, 214, 76, 14);
-@@ -711,7 +784,7 @@ static void build_home(void)
+@@ -711,7 +793,7 @@ static void build_home(void)
      s_gear_dot = red_dot(s_gear, 16);
  
      /* Applications */
@@ -5351,7 +5360,7 @@ index dd4c9fc..bdf2ec0 100644
      lv_obj_set_pos(s_title, 20, 100);
      lv_label_set_long_mode(s_title, LV_LABEL_LONG_DOT);    /* a long folder name stops before Search */
      lv_obj_set_width(s_title, 270 + s_dx / 2);
-@@ -1563,8 +1636,7 @@ static void clk_focus(void)
+@@ -1563,8 +1645,7 @@ static void clk_focus(void)
  /* the note under the fields until something else is said there */
  static void clk_note_default(void)
  {
@@ -5361,7 +5370,7 @@ index dd4c9fc..bdf2ec0 100644
                                    "No clock chip on this board: Wi-Fi sets the time at every start.");
  }
  
-@@ -2118,7 +2190,7 @@ static void refresh_info(void)
+@@ -2118,7 +2199,7 @@ static void refresh_info(void)
      if (bsp_touch_describe(t, sizeof(t))) snprintf(touch, sizeof(touch), ",  touch %s", t);
      snprintf(buf, sizeof(buf),
               "Board         %s%s\n"
@@ -5370,7 +5379,7 @@ index dd4c9fc..bdf2ec0 100644
               "Memory        %u KB internal free,  %u KB PSRAM free\n"
               "SD card       %s,  %d apps%s%s\n"
               "Input         %s",
-@@ -2641,8 +2713,8 @@ static void build_find(void)
+@@ -2641,8 +2722,8 @@ static void build_find(void)
      int grid_h = rows * 134 + 8;
      s_find_scr = lv_obj_create(NULL);
      lv_obj_remove_flag(s_find_scr, LV_OBJ_FLAG_SCROLLABLE);
@@ -5381,7 +5390,7 @@ index dd4c9fc..bdf2ec0 100644
      lv_obj_set_style_bg_grad_dir(s_find_scr, LV_GRAD_DIR_VER, 0);
      s_find_back = wifi_button(s_find_scr, 16, 12, 56, LV_SYMBOL_LEFT, on_find_back);
      s_find_text = lv_textarea_create(s_find_scr);
-@@ -2663,7 +2735,7 @@ static void build_find(void)
+@@ -2663,7 +2744,7 @@ static void build_find(void)
      lv_obj_set_style_anim_duration(s_find_text, 500, LV_PART_CURSOR);
      lv_obj_add_event_cb(s_find_text, on_find_changed, LV_EVENT_VALUE_CHANGED, NULL);
      lv_obj_add_event_cb(s_find_text, on_find_text_pressed, LV_EVENT_PRESSED, NULL);
@@ -5390,7 +5399,7 @@ index dd4c9fc..bdf2ec0 100644
      lv_obj_set_pos(s_find_note, 644 + s_dx, 24);
      s_find_none = wifi_button(s_find_scr, 640 + s_dx, 8, 148, "None", on_find_none);   /* pick mode only */
      lv_obj_add_flag(s_find_none, LV_OBJ_FLAG_HIDDEN);
-@@ -2813,7 +2885,7 @@ static void folder_name_done(const char *text)
+@@ -2813,7 +2894,7 @@ static void folder_name_done(const char *text)
  
  static void tile_menu(const app_entry_t *e)
  {
@@ -5399,7 +5408,7 @@ index dd4c9fc..bdf2ec0 100644
      snprintf(s_target, sizeof(s_target), "%s", e->path);
      snprintf(s_target_name, sizeof(s_target_name), "%s", e->name);
      snprintf(s_target_id, sizeof(s_target_id), "%s", e->id);
-@@ -3239,6 +3311,65 @@ static void on_c6_download(lv_event_t *ev)
+@@ -3239,6 +3320,65 @@ static void on_c6_download(lv_event_t *ev)
      lx_update_online_download_c6();
  }
  
@@ -5465,7 +5474,7 @@ index dd4c9fc..bdf2ec0 100644
  /* A launcher update waiting online: a red dot on the Settings gear and on its
   * Update button. Checked quietly once Wi-Fi is up (after the Store's catalogue
   * fetch), then every 12 hours; never while an app runs. */
-@@ -3792,6 +3923,8 @@ static void poll_keys(void)
+@@ -3792,6 +3932,8 @@ static void poll_keys(void)
              clk_leave(false);
          } else if (back && lv_screen_active() == s_wifi_scr) {
              show_settings();
@@ -5474,7 +5483,7 @@ index dd4c9fc..bdf2ec0 100644
          } else if (back && store_back()) {
              /* a Store screen took it */
          } else if (back && lv_screen_active() == s_pw_scr) {
-@@ -4180,6 +4313,8 @@ static void home_task(void *arg)
+@@ -4180,6 +4322,8 @@ static void home_task(void *arg)
          }
          store_tick();
          setup_tick();
@@ -5517,20 +5526,21 @@ index f59946a..76ad664 100644
 +  # ZAHER edition: USB cameras (camera.c)
 +  espressif/usb_host_uvc: "2.4.0"
 diff --git a/launcher/main/setup.c b/launcher/main/setup.c
-index aa765c3..ad7f09b 100644
+index aa765c3..62dfac6 100644
 --- a/launcher/main/setup.c
 +++ b/launcher/main/setup.c
-@@ -199,6 +199,9 @@ static void make_folders(const char *vol)
+@@ -199,6 +199,10 @@ static void make_folders(const char *vol)
  {
      int made = 0, failed = 0;
      for (size_t i = 0; i < sizeof(k_folders) / sizeof(k_folders[0]); i++) {
-+        /* ZAHER edition, Guition 4.3": no emulators, so only the two games' folders */
-+        if (!strncmp(bsp_info()->id, "guition_p4_43", 13) && !strncmp(k_folders[i], "roms/", 5) &&
++        /* ZAHER edition, Guition 4.3" and 7": no emulators, so only the two games' folders */
++        if ((!strncmp(bsp_info()->id, "guition_p4_43", 13) || !strncmp(bsp_info()->id, "guition_p4_7", 12)) &&
++            !strncmp(k_folders[i], "roms/", 5) &&
 +            strcmp(k_folders[i], "roms/doom") && strcmp(k_folders[i], "roms/quake")) continue;
          char p[48];
          snprintf(p, sizeof(p), "%s/%s", vol, k_folders[i]);
          if (mkdir(p, 0775) == 0) made++;
-@@ -967,14 +970,14 @@ static void install_watch(void)
+@@ -967,14 +971,14 @@ static void install_watch(void)
          uint8_t key = q == STORE_Q_DOING ? (uint8_t)(10 + pct) : (uint8_t)q;
          if (key == s_inst_seen[i]) continue;
          s_inst_seen[i] = key;
